@@ -70,10 +70,13 @@
  * 2026-11-12 and 2026-11-30. Every law also requires that nothing throws or
  * logs an error or a warning.
  *
- * The model for L1, L6, L8, L9, L11, L14, L15 and L17 steps the state and the
- * reference once per frame of the current parent, with the header height the
- * component has measured. It never models timeouts: their order against frames
- * is the browser's choice. The other laws are rules over each checkpoint. The
+ * The model for L1, L3, L6, L8, L9, L10, L11, L14, L15, L17 and L20 steps the
+ * state and the reference once per frame of the current parent, with the
+ * header height the component has measured, and pin's frames (L4); each change
+ * it predicts owes its callback (L3), its wrapper class (L10) and its
+ * transition class (L20). It never models timeouts: their order against frames
+ * is the browser's choice. The work law's model bounds each step's queued
+ * frames from the plan; the other laws are rules over each checkpoint. The
  * histories vary every prop, a renaming of any class, StrictMode, whether a
  * ResizeObserver exists and its entry shape, the scale of a transformed ancestor and the header's box-sizing; they scroll the parent and
  * another element in small and large moves at 16, 33 or 100ms per frame, toggle
@@ -88,13 +91,16 @@
  * (test/headroom-oracle-harness.js).
  *
  * Limits. In jsdom, which the gap check needs, the drivers stand in the header
- * height, the scrollers' sizes, scroll events and ResizeObserver delivery
- * (test/oracle-page-jsdom.js); ORACLE_BROWSER=chrome plays the same histories
- * in Chrome through Playwright (test/oracle-chrome.js), where only
- * overscroll, fractional positions and other browsers' entry shapes are stood
- * in; React renders each update
- * before the next event, where a concurrent root in a browser may not. At
- * mount, onPin may fire or not.
+ * height and computed style, the scrollers' sizes, scroll events and
+ * ResizeObserver delivery (test/oracle-page-jsdom.js); ORACLE_BROWSER=chrome
+ * plays the same histories in Chrome through Playwright
+ * (test/oracle-chrome.js), where only overscroll, fractional positions and
+ * other browsers' entry shapes are stood in. There a slide still running is
+ * finished before a checkpoint reads the header, the transform is judged by
+ * its computed translation (jsdom judges the inline string), and 1rem is
+ * Chrome's default 16px. React renders each update before the next event,
+ * where a concurrent root in a browser may not. At mount, onPin may fire or
+ * not.
  */
 import fc from 'fast-check'
 import { differs, oracleProperty, pass, violation } from '@tanstack/oracles'
@@ -149,7 +155,7 @@ import {
 } from './headroom-oracle-harness.js'
 
 const LIMITS =
-  "A 3000px page in a 768px viewport, in jsdom with stand-ins for layout, scroll events and ResizeObserver, or in Chrome through Playwright (ORACLE_BROWSER=chrome), where those are Chrome's and only overscroll, fractional positions and other browsers' ResizeObserver entry shapes are stood in; frames run by the driver, timeouts on its clock; React renders each update before the next event."
+  "A 3000px page in a 768px viewport, in jsdom with stand-ins for layout, scroll events and ResizeObserver, or in Chrome through Playwright (ORACLE_BROWSER=chrome), where those are Chrome's and only overscroll, fractional positions and other browsers' ResizeObserver entry shapes are stood in (there, a slide still running is finished before a checkpoint reads the header, the transform is judged by its computed translation while jsdom judges the inline string, and 1rem is Chrome's default 16px); frames run by the driver, timeouts on its clock; React renders each update before the next event."
 
 // ---------------------------------------------------------------------------
 // L1: the scroll rule. Also run through useHeadroom (L13).
@@ -799,6 +805,9 @@ const callbacksLaw = {
       mountParent: everyParent,
       scrollOn: ['parent', 'other'],
       toggles: ['pin', 'disable', 'parent'],
+      // A toggle may come with a frame still pending, which a parent change
+      // can leave to run against the new parent.
+      nudges: true,
       resizes: true,
       focus: true,
       calls: true,
@@ -813,8 +822,42 @@ const callbacksLaw = {
       'onPin fired',
       'onUnpin fired',
       'onUnfix fired',
+      'unfixed on attaching with a frame pending',
+      'parent changed while pinned and disabled',
     ],
     constructed: [
+      {
+        // pin and disable both set: disable keeps the header in place and
+        // unlistened, so attaching to a new parent below pinStart neither
+        // attaches nor asks for pin's frame, and fires nothing.
+        name: 'pinned and disabled, the parent changes to a scrolled window',
+        enters: ['parent changed while pinned and disabled'],
+        build: g => ({
+          ...g,
+          mount: { ...top, pin: true, disable: true, parent: 'div' },
+          actions: [
+            sc(g.params.pinStart + 100, true, 'other'),
+            tg('parent'),
+            tg('parent'),
+          ],
+        }),
+      },
+      {
+        // Shown, then the parent changes to a scroller at the top while the
+        // old one's frame is still pending: attaching unfixes the header
+        // (onUnfix), and the pending frame may run against the new parent.
+        name: 'pinned, then a parent change at the top with a frame pending',
+        enters: ['unfixed on attaching with a frame pending'],
+        build: g => ({
+          ...g,
+          mount: { ...top, pin: false, disable: false, parent: 'window' },
+          actions: [
+            sc(far(g.params)),
+            sc(-(g.params.upTolerance + 1)),
+            tg('parent', true, 5),
+          ],
+        }),
+      },
       {
         // Inline callbacks: a re-render passes new ones; the next change
         // fires the new ones.
@@ -858,36 +901,37 @@ const callbacksLaw = {
     ],
   },
   resolve,
-  // A relation between two observations, with no model of its own: the
-  // state each checkpoint shows (judged against the model by the scroll,
-  // pin, disable and parent laws) and the callbacks fired since the last one.
-  model: () => ({}),
-  check: (plan, trace) => {
+  // The callbacks each step owes: one for each change of the state the rules
+  // predict (a batch of instance calls owes one per call that changes it).
+  model: plan => {
+    const { mount, paths } = scrollRule(plan)
+    const owedOf = e =>
+      e.callbacks ??
+      (e.from !== undefined && e.mode !== e.from ? [CALLBACK[e.mode]] : [])
+    return {
+      mount,
+      paths: paths.map(entries =>
+        entries.map(e => ({ ...e, owed: owedOf(e) }))
+      ),
+    }
+  },
+  check: (plan, trace, expected) => {
     const thrown = noThrow(trace)
     if (thrown) return thrown
-    const seen = checkpoints(trace)
-    const first = seen[0]
+    const first = checkpoints(trace)[0]
+    // At mount a header that starts pinned may fire onPin once, or not.
     const atMount =
-      first.mode === 'pinned' && first.callbacks.length === 1 ? ['onPin'] : []
-    const mount = differs(
-      'mount',
-      'one callback per change',
-      first.callbacks,
-      atMount
+      expected.mount === 'pinned' && first.callbacks.length === 1
+        ? ['onPin']
+        : []
+    return (
+      differs('mount', 'one callback per change', first.callbacks, atMount) ??
+      matchesPath('one callback per change', trace, expected, (e, s) => ({
+        owed: e.owed,
+        observed: s.callbacks,
+      })) ??
+      pass
     )
-    if (mount) return mount
-    for (let i = 1; i < seen.length; i++) {
-      const changed = seen[i].mode !== seen[i - 1].mode
-      const found = differs(
-        at(i),
-        'one callback per change',
-        seen[i].callbacks,
-        changed && CALLBACK[seen[i].mode] ? [CALLBACK[seen[i].mode]] : [],
-        `the class went ${seen[i - 1].mode} → ${seen[i].mode}`
-      )
-      if (found) return found
-    }
-    return pass
   },
   reached: (plan, trace) => {
     const seen = checkpoints(trace)
@@ -905,6 +949,24 @@ const callbacksLaw = {
         found.add('hidden on enabling')
     })
     for (const s of seen) for (const c of s.callbacks) found.add(`${c} fired`)
+    plan.steps.forEach((step, n) => {
+      if (
+        step.kind === 'toggle' &&
+        step.prop === 'parent' &&
+        step.nudgeY !== undefined &&
+        seen[n + 1]?.callbacks.includes('onUnfix')
+      )
+        found.add('unfixed on attaching with a frame pending')
+      if (
+        step.kind === 'toggle' &&
+        step.prop === 'parent' &&
+        step.props.parent !== 'none' &&
+        step.props.pin &&
+        step.props.disable &&
+        step.parentY > plan.params.pinStart
+      )
+        found.add('parent changed while pinned and disabled')
+    })
     let fresh = false
     plan.steps.forEach((step, n) => {
       if (step.kind === 'rerender' && step.fresh) fresh = true
@@ -914,6 +976,22 @@ const callbacksLaw = {
     return found
   },
   calibrations: [
+    {
+      // The model must owe onUnfix on every path it allows here, including
+      // the one where the pending frame also runs.
+      name: 'an unfix on attach that fired no callback',
+      law: 'one callback per change',
+      history: {
+        constructed:
+          'pinned, then a parent change at the top with a frame pending',
+      },
+      corrupt: trace => {
+        const i = trace.findLastIndex(o => o.checkpoint === 'step')
+        return replaceAt(trace, i, {
+          callbacks: trace[i].value.callbacks.filter(c => c !== 'onUnfix'),
+        })
+      },
+    },
     {
       name: 'a callback fired twice',
       law: 'one callback per change',
@@ -956,6 +1034,7 @@ oracleProperty({
       mountParent: everyParent,
       scrollOn: ['parent', 'other'],
       toggles: ['pin', 'disable', 'parent'],
+      nudges: true,
       resizes: true,
       focus: true,
       rerenders: true,
@@ -2596,7 +2675,8 @@ oracleProperty({
       mountY: anywhere,
       mountPin: either,
       mountDisable: either,
-      toggles: ['pin', 'disable'],
+      toggles: ['pin', 'disable', 'parent'],
+      nudges: true,
     }),
     runs: 40,
     fixedSeeds: [1],
@@ -2614,25 +2694,27 @@ oracleProperty({
     ],
   },
   resolve,
-  // A relation between two observations, with no model of its own: the
-  // header's state class (judged by the scroll, pin, disable and parent laws)
-  // and the wrapper's.
-  model: () => ({}),
+  // The state at each checkpoint, which the wrapper's class must name.
+  model: plan => scrollRule(plan),
   driver: drive,
-  check: (plan, trace) => {
+  check: (plan, trace, expected) => {
     const thrown = noThrow(trace)
     if (thrown) return thrown
-    const seen = checkpoints(trace)
-    for (let i = 0; i < seen.length; i++) {
-      const states = seen[i].wrapperClasses.filter(c =>
-        c.startsWith('headroom-wrapper--')
-      )
-      const found = differs(at(i), 'wrapper state class', states, [
-        `headroom-wrapper--${seen[i].mode}`,
-      ])
-      if (found) return found
-    }
-    return pass
+    const wrapperStates = s =>
+      s.wrapperClasses.filter(c => c.startsWith('headroom-wrapper--'))
+    return (
+      differs(
+        'mount',
+        'wrapper state class',
+        wrapperStates(checkpoints(trace)[0]),
+        [`headroom-wrapper--${expected.mount}`]
+      ) ??
+      matchesPath('wrapper state class', trace, expected, (e, s) => ({
+        owed: [`headroom-wrapper--${e.mode}`],
+        observed: wrapperStates(s),
+      })) ??
+      pass
+    )
   },
   reached: (plan, trace) =>
     new Set(
@@ -3011,17 +3093,22 @@ oracleProperty({
 const speedLaw = {
   law: {
     statement:
-      "For every history of scrolls at 16, 33, 100, 101 or 3000ms per frame, when a frame pins or unpins the header with a transition, the inline transition (useHeadroom's transitionMs, which keeps the last slide's duration through a change that does not slide) lasts round(headerHeight × the frame's gap ÷ the distance it moved) clamped to 100-400ms with matchScrollSpeed (a first frame's gap, and any gap over 100ms, counts as 16ms: it starts a new scroll), and 200ms without it.",
+      "For every history of scrolls at 16, 33, 100, 101 or 3000ms per frame, when a frame pins or unpins the header with a transition, the inline transition (useHeadroom's transitionMs, which keeps the last slide's duration through a change that does not slide) lasts round(headerHeight × the frame's gap ÷ the distance it moved) clamped to 100-400ms with matchScrollSpeed (a first frame's gap, and any gap over 100ms, counts as 16ms: it starts a new scroll), and 200ms without it; a slide without movement (pin turned on, or attaching or enabling with pin, while the scroller is at rest) has no speed, and lasts 200ms.",
     authority:
-      'Issue #94 ("So header moves into view at same speed person is scrolling"); decision by Kyle Mathews (GitHub KyleAMathews), 2026-11-11: opt-in through matchScrollSpeed, clamped to 100-400ms; 2026-11-12: a gap over 100ms starts a new scroll and counts as one frame; 2026-11-12: useHeadroom returns transitionMs, as it takes matchScrollSpeed.',
+      'Issue #94 ("So header moves into view at same speed person is scrolling"); decision by Kyle Mathews (GitHub KyleAMathews), 2026-11-11: opt-in through matchScrollSpeed, clamped to 100-400ms; 2026-11-12: a gap over 100ms starts a new scroll and counts as one frame; 2026-11-12: useHeadroom returns transitionMs, as it takes matchScrollSpeed; 2026-11-30: a slide without movement lasts 200ms, as a slide by an instance method does.',
     limits: `Inline styles on; the window is the scroller; mount at the top. ${LIMITS}`,
   },
   histories: {
     // The transition is an inline style: these histories keep inline styles on.
-    arbitrary: historiesOf({ disableInlineStyles: fc.constant(false) }),
+    // pin may turn on or off, at rest or after a scroll.
+    arbitrary: historiesOf({
+      disableInlineStyles: fc.constant(false),
+      toggles: ['pin'],
+    }),
     runs: 40,
     fixedSeeds: [1],
     states: [
+      'pinned at rest with matchScrollSpeed',
       'matched a fast scroll',
       'matched a slow scroll',
       'fixed 200ms',
@@ -3029,6 +3116,21 @@ const speedLaw = {
       'flicked after a pause',
     ],
     constructed: [
+      {
+        // Hidden by a scroll, then pin turns on where the scroller rests: the
+        // slide in has no speed to match.
+        name: 'hidden, then pin at rest with matchScrollSpeed',
+        enters: ['pinned at rest with matchScrollSpeed'],
+        build: g => {
+          const p = { ...g.params, matchScrollSpeed: true }
+          return {
+            ...g,
+            params: p,
+            mount: top,
+            actions: [sc(far(p)), tg('pin')],
+          }
+        },
+      },
       {
         // Hidden, a 3s pause, then a 60px flick up in one frame: a fast slide.
         name: 'hidden, pause 3s, flick up',
@@ -3153,6 +3255,14 @@ const speedLaw = {
         plan.params.matchScrollSpeed
       )
         found.add('flicked after a pause')
+      if (
+        step.kind === 'toggle' &&
+        plan.params.matchScrollSpeed &&
+        e.rule === 'pin' &&
+        e.moved === 0 &&
+        e.ms !== null
+      )
+        found.add('pinned at rest with matchScrollSpeed')
     })
     let lastMs = null
     for (const e of expected.paths[0]) {
@@ -3174,6 +3284,19 @@ const speedLaw = {
     return found
   },
   calibrations: [
+    {
+      // A slide without movement has no speed: 400ms is the clamp of an
+      // infinite length, not the law's 200ms.
+      name: 'a pin at rest timed as an infinitely slow scroll',
+      law: 'transition speed',
+      history: {
+        constructed: 'hidden, then pin at rest with matchScrollSpeed',
+      },
+      corrupt: trace => {
+        const i = trace.findLastIndex(o => o.checkpoint === 'step')
+        return replaceAt(trace, i, { transition: 'all 400ms ease-in-out' })
+      },
+    },
     {
       name: 'a transition that kept 200ms',
       law: 'transition speed',
@@ -3238,7 +3361,12 @@ oracleProperty({
   // shortest.
   histories: {
     ...speedLaw.histories,
-    arbitrary: historiesOf({ headerless: true, swaps: true, mountY: anywhere }),
+    arbitrary: historiesOf({
+      headerless: true,
+      swaps: true,
+      mountY: anywhere,
+      toggles: ['pin'],
+    }),
     states: [
       ...speedLaw.histories.states,
       'slid before the header was measured',
@@ -3905,9 +4033,9 @@ oracleProperty({
 const transitionClassLaw = {
   law: {
     statement:
-      "For every history, once the header's state has changed it has exactly one of headroom--scrolled and headroom-disable-animation (useHeadroom's animated is true or false): headroom--scrolled (true) when the last change was a pin, a hide from pinned, or a call to unpin(), and headroom-disable-animation (false) when it was a hide from unfixed by scrolling, an unfix, or disable; before its first change it has neither (animated is undefined).",
+      "For every history, once the header's state has changed it has exactly one of headroom--scrolled and headroom-disable-animation (useHeadroom's animated is true or false): headroom--scrolled (true) when the last change was a pin, a hide from pinned, or a call to unpin(), and headroom-disable-animation (false) when it was a hide from unfixed by scrolling, an unfix, or disable; a header that mounts pinned (pin) or hidden (past its region) has changed at mount, so it starts with headroom--scrolled or headroom-disable-animation respectively, and one that mounts in place has neither until its first change (animated is undefined).",
     authority:
-      'Commit e58b75e ("Avoid flash of animation when scrolling from top", which added the class); decision by Kyle Mathews (GitHub KyleAMathews), 2026-11-11: keep and document headroom-disable-animation; 2026-11-12: useHeadroom returns animated, by the same rule.',
+      'Commit e58b75e ("Avoid flash of animation when scrolling from top", which added the class); decision by Kyle Mathews (GitHub KyleAMathews), 2026-11-11: keep and document headroom-disable-animation; 2026-11-12: useHeadroom returns animated, by the same rule; 2026-11-30: the law states its mount rule (a pinned or hidden mount has changed), as the check enforces it.',
     limits: LIMITS,
   },
   histories: {
@@ -3915,7 +4043,8 @@ const transitionClassLaw = {
       mountY: anywhere,
       mountPin: either,
       mountDisable: either,
-      toggles: ['pin', 'disable'],
+      toggles: ['pin', 'disable', 'parent'],
+      nudges: true,
       calls: true,
     }),
     runs: 40,
@@ -3947,46 +4076,46 @@ const transitionClassLaw = {
     ],
   },
   resolve,
-  // A relation between two observations, with no model of its own: the
-  // change each checkpoint shows (judged by the scroll, pin, disable and parent
-  // laws) and the transition class it leaves.
-  model: () => ({}),
-  check: (plan, trace) => {
+  // The class the last change owes at each checkpoint: a header that mounts
+  // pinned slid in, one that mounts hidden snapped; then each change's own.
+  model: plan => {
+    const { mount, paths } = scrollRule(plan)
+    const classOf = animated =>
+      animated ? 'headroom--scrolled' : 'headroom-disable-animation'
+    const atMount = mount === 'unfixed' ? null : classOf(mount === 'pinned')
+    return {
+      mount,
+      atMount,
+      paths: paths.map(entries => {
+        let owed = atMount
+        return entries.map(e => {
+          if (e.animated !== undefined) owed = classOf(e.animated)
+          return { ...e, owed }
+        })
+      }),
+    }
+  },
+  check: (plan, trace, expected) => {
     const thrown = noThrow(trace)
     if (thrown) return thrown
-    const seen = checkpoints(trace)
-    // The flag the last change owes: a pin, a call to unpin(), or a hide from
-    // pinned has a transition; a hide from unfixed by scrolling, an unfix, or
-    // disable has none. Before the first change, neither.
-    let owed =
-      seen[0].mode === 'pinned'
-        ? 'headroom--scrolled'
-        : seen[0].mode === 'unpinned'
-          ? 'headroom-disable-animation'
-          : null
-    for (let i = 0; i < seen.length; i++) {
-      if (i > 0 && seen[i].mode !== seen[i - 1].mode) {
-        const step = plan.steps[i - 1]
-        const from = seen[i - 1].mode
-        const to = seen[i].mode
-        const animated =
-          to === 'pinned' ||
-          (to === 'unpinned' && (from === 'pinned' || step.kind === 'call'))
-        owed = animated ? 'headroom--scrolled' : 'headroom-disable-animation'
-      }
-      const flags = ['headroom--scrolled', 'headroom-disable-animation'].filter(
-        c => seen[i].classes.includes(c)
+    const flagsOf = s =>
+      ['headroom--scrolled', 'headroom-disable-animation'].filter(c =>
+        s.classes.includes(c)
       )
-      const found = differs(
-        at(i),
+    const listed = owed => (owed === null ? [] : [owed])
+    return (
+      differs(
+        'mount',
         'disable-animation class',
-        flags,
-        owed === null ? [] : [owed],
-        `the header is ${seen[i].mode}`
-      )
-      if (found) return found
-    }
-    return pass
+        flagsOf(checkpoints(trace)[0]),
+        listed(expected.atMount)
+      ) ??
+      matchesPath('disable-animation class', trace, expected, (e, s) => ({
+        owed: listed(e.owed),
+        observed: flagsOf(s),
+      })) ??
+      pass
+    )
   },
   reached: (plan, trace) => {
     const found = new Set()
@@ -4052,7 +4181,8 @@ oracleProperty({
       mountY: anywhere,
       mountPin: either,
       mountDisable: either,
-      toggles: ['pin', 'disable'],
+      toggles: ['pin', 'disable', 'parent'],
+      nudges: true,
     }),
     states: transitionClassLaw.histories.states.filter(
       state => state !== 'unpinned by hand from unfixed'
@@ -4164,63 +4294,63 @@ const workLaw = {
     ],
   },
   resolve,
-  // Counts of work, with no model of its own: each bound below follows from
-  // the step's kind and props alone.
-  model: () => ({}),
-  check: (plan, trace) => {
-    const thrown = noThrow(trace)
-    if (thrown) return thrown
-    const seen = checkpoints(trace)
-    for (let i = 1; i < seen.length; i++) {
-      const step = plan.steps[i - 1]
-      const s = seen[i]
-      const lookingUp = step.props.parent === 'none' && !step.props.disable
-      // Besides the parent lookup, the only frame a step can leave queued is
-      // a remeasure after a window resize, without a ResizeObserver.
+  // The work each step may leave: the frames queued after it (exactly, or at
+  // most), and for a re-render none added at all. Frames: one per job, so a
+  // scroll of the parent queues one frame, and an empty parent one lookup;
+  // besides those, only a remeasure after a window resize without a
+  // ResizeObserver.
+  model: plan => ({
+    steps: plan.steps.map(step => {
       const measures =
         !plan.params.resizeObserver &&
         ((step.kind === 'resize' && step.window) ||
           (step.kind === 'swap' && step.resizeFirst))
           ? 1
           : 0
+      const owed = step.kind === 'rerender' ? { added: 0, adds: 0 } : {}
+      if (step.props.parent === 'none')
+        owed.atMost = (step.props.disable ? 0 : 1) + measures
+      else if (step.kind === 'scroll' && step.scroller === step.props.parent)
+        owed.queued = step.props.disable ? 0 : 1
+      return owed
+    }),
+  }),
+  check: (plan, trace, expected) => {
+    const thrown = noThrow(trace)
+    if (thrown) return thrown
+    const seen = checkpoints(trace)
+    for (let i = 1; i < seen.length; i++) {
+      const owed = expected.steps[i - 1]
+      const s = seen[i]
       const at = `step ${i}`
       const found =
-        (step.kind === 'scroll' &&
-        step.props.parent !== 'none' &&
-        step.scroller === step.props.parent
+        (owed.queued !== undefined
           ? differs(
               at,
               'work',
               s.queued,
-              step.props.disable ? 0 : 1,
+              owed.queued,
               'frames queued after the parent scrolled'
             )
           : undefined) ??
-        (step.kind === 'rerender'
+        (owed.added !== undefined
           ? differs(
               at,
               'work',
               { added: s.queued - s.queuedBefore, adds: s.adds },
-              { added: 0, adds: 0 },
+              { added: owed.added, adds: owed.adds },
               'a re-render with the same props or equal functions'
             )
           : undefined) ??
-        (step.props.disable &&
-        step.props.parent === 'none' &&
-        s.queued > measures
+        (owed.atMost !== undefined && s.queued > owed.atMost
           ? violation(
               at,
-              `${s.queued - measures} lookups queued while disabled`,
+              `${s.queued} frames queued for an empty parent, at most ${owed.atMost}`,
               'work'
             )
           : undefined) ??
-        (lookingUp && s.queued > 1 + measures
-          ? violation(
-              at,
-              `${s.queued - measures} lookups queued for an empty parent`,
-              'work'
-            )
-          : undefined) ??
+        // A rule over two observations: a step that shows nothing new calls
+        // no setState.
         (s.callbacks.length === 0 &&
         JSON.stringify(shownOf(s)) === JSON.stringify(shownOf(seen[i - 1]))
           ? differs(
