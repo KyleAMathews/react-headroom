@@ -11,9 +11,11 @@
 - `Headroom.propTypes` and `Headroom.defaultProps` are gone (see Removed).
 - With `pin`, the header is in place (`unfixed`) at or above `pinStart`
   instead of pinned (see Changed).
-- The package ships only `dist/` and the types: `src/`, `test/` and
-  `dist/supportsPassiveEvents.js` are no longer in it, so a deep import of
-  any of them breaks.
+- The package has an `exports` map: only `react-headroom` itself (and its
+  `package.json`) can be imported, so a deep import such as
+  `react-headroom/dist/index.js` fails. Bundlers get the ES module build,
+  Node the CommonJS one, and TypeScript the types. `src/`, `test/` and
+  `dist/supportsPassiveEvents.js` are no longer in the package.
 
 ### Fixed
 

@@ -1,4 +1,5 @@
-// A consumer of the published types (index.d.ts), checked with tsc. It uses
+// A consumer of the published types, checked with tsc. It imports the
+// package by its name, through its exports' types condition, and uses
 // every prop the README documents, the instance methods and the hook, and
 // each @ts-expect-error marks a use the types must reject.
 import { useRef } from 'react'
@@ -6,7 +7,7 @@ import Headroom, {
   useHeadroom,
   type HeadroomProps,
   type HeadroomState,
-} from '../..'
+} from 'react-headroom'
 
 export function Page() {
   const headroom = useRef<Headroom>(null)

@@ -45,6 +45,7 @@ import {
   readdirSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -117,11 +118,23 @@ function tarball() {
     .split('\n')
     .map(path => path.replace(/^package\//, ''))
     .sort()
+  // Installed, as an app installs it: an import or require() of
+  // 'react-headroom' from the run's directory reaches it by its name, through
+  // its exports.
+  // The app has a package.json of its own: otherwise the nearest one is the
+  // repository's, and a package that has exports resolves its own name to
+  // itself (self-reference), not to the tarball.
+  mkdirSync(join(OUT, 'node_modules'), { recursive: true })
+  symlinkSync(PACKAGE, join(OUT, 'node_modules', 'react-headroom'), 'dir')
+  writeFileSync(
+    join(OUT, 'package.json'),
+    JSON.stringify({ name: 'oracle-app', private: true })
+  )
   built = { files }
   return built
 }
 const read = path => readFileSync(join(PACKAGE, path), 'utf8')
-// An app's bundle of `source`, which imports the package by its path, written
+// An app's bundle of `source`, which imports the package by its name, written
 // to .oracle-package/app.mjs.
 function bundle(source) {
   const entry = join(OUT, 'app.js')
@@ -144,7 +157,7 @@ function bundle(source) {
     ),
   }
 }
-const IMPORT = `import Headroom, { useHeadroom } from './package'\nexport { Headroom, useHeadroom }\n`
+const IMPORT = `import Headroom, { useHeadroom } from 'react-headroom'\nexport { Headroom, useHeadroom }\n`
 
 const LIMITS =
   'One bundler (esbuild) stands for the others; ES2019 stands for webpack 4 (acorn 6).'
@@ -181,43 +194,66 @@ oracleProperty({
     authority: `${AUTHORITY}; webpack 4 parses with acorn 6 (ES2019).`,
     limits: LIMITS,
   },
+  // The files come from the tarball itself, so a file that no module in src
+  // explains (a stale build's) is parsed too.
   histories: {
-    enumerated: MODULES.flatMap(name => [
-      { file: `dist/${name}`, sourceType: 'script' },
-      { file: `dist/esm/${name}`, sourceType: 'module' },
-    ]),
+    enumerated: [{ files: 'every JavaScript file in the tarball' }],
   },
-  label: h => h.file,
-  model: () => ({ parsed: true }),
+  label: h => h.files,
+  model: () => ({ unparsed: [] }),
   driver: runOnce((plan, observe) => {
-    let parsed = true
-    let message = ''
-    try {
-      parse(read(plan.file), { ecmaVersion: 2019, sourceType: plan.sourceType })
-    } catch (error) {
-      parsed = false
-      message = error.message
-    }
-    observe('parse', { parsed, message })
+    const results = tarball()
+      .files.filter(file => /\.[cm]?js$/.test(file))
+      .map(file => {
+        try {
+          parse(read(file), {
+            ecmaVersion: 2019,
+            sourceType: file.startsWith('dist/esm/') ? 'module' : 'script',
+          })
+          return { file, message: '' }
+        } catch (error) {
+          return { file, message: error.message }
+        }
+      })
+    observe('parse', results)
   }),
-  check: (plan, trace, expected) =>
-    failed(trace) ??
-    differs(
-      'parse',
-      'package syntax',
-      trace.find(o => o.checkpoint === 'parse').value.parsed,
-      expected.parsed,
-      `${plan.file}: ${trace.find(o => o.checkpoint === 'parse').value.message}`
-    ) ??
-    pass,
+  check: (plan, trace, expected) => {
+    const results = trace.find(o => o.checkpoint === 'parse')?.value ?? []
+    return (
+      failed(trace) ??
+      differs(
+        'parse',
+        'package syntax',
+        results.length > 0,
+        true,
+        'no JavaScript file in the tarball'
+      ) ??
+      differs(
+        'parse',
+        'package syntax',
+        results
+          .filter(r => r.message !== '')
+          .map(r => `${r.file}: ${r.message}`),
+        expected.unparsed,
+        'files that do not parse as ES2019'
+      ) ??
+      pass
+    )
+  },
   calibrations: [
     {
       name: 'a file that does not parse',
       law: 'package syntax',
+      history: { enumerated: 0 },
       corrupt: trace =>
         trace.map(o =>
           o.checkpoint === 'parse'
-            ? { ...o, value: { parsed: false, message: '?.' } }
+            ? {
+                ...o,
+                value: o.value.map((r, i) =>
+                  i === 0 ? { ...r, message: 'Unexpected token (1:1)' } : r
+                ),
+              }
             : o
         ),
     },
@@ -229,25 +265,84 @@ oracleProperty({
   owns: ['package.json', '.babelrc'],
   law: {
     statement:
-      "For require() of the package and for a bundler's import of it, the package exports the component as its default and useHeadroom, and the bundler takes the ES module build.",
-    authority: `${AUTHORITY}; package.json "main" and "module".`,
+      "For require() of the package by its name and for a bundler's import of it, the package exports the component as its default and useHeadroom, and the bundler takes the ES module build; Node's own import of it takes the CommonJS build, as in 3.2.1 (its default export is the CommonJS exports, whose default is the component); and a require() of any other path in it (react-headroom/dist/core.js) is refused, except package.json.",
+    authority: `${AUTHORITY}; package.json "exports" (types, module for bundlers, default for Node), "main" and "module"; decision by Kyle Mathews (GitHub KyleAMathews), 2026-11-30: an exports map in 4.0.0, which keeps Node on the CommonJS build (the ES module build's imports have no file extensions).`,
     limits: LIMITS,
   },
-  histories: { enumerated: [{ entry: 'require' }, { entry: 'bundler' }] },
+  histories: {
+    enumerated: [
+      { entry: 'require' },
+      { entry: 'bundler' },
+      { entry: 'node import' },
+      { entry: 'deep require' },
+    ],
+  },
   label: h => h.entry,
-  model: plan => ({
-    exports: { default: 'function', useHeadroom: 'function' },
-    build: plan.entry === 'bundler' ? 'esm' : 'cjs',
-  }),
+  model: plan =>
+    plan.entry === 'deep require'
+      ? {
+          'dist/core.js': 'ERR_PACKAGE_PATH_NOT_EXPORTED',
+          'package.json': null,
+        }
+      : {
+          exports: { default: 'function', useHeadroom: 'function' },
+          build: plan.entry === 'bundler' ? 'esm' : 'cjs',
+        },
   driver: runOnce(async (plan, observe) => {
+    // The build a resolved file belongs to, or where it came from when it is
+    // not the tarball's.
+    const buildOf = path => {
+      const inside = relative(PACKAGE, path.replace(/^file:\/\//, ''))
+      if (inside.startsWith('..')) return `outside the tarball: ${path}`
+      return inside.startsWith(join('dist', 'esm')) ? 'esm' : 'cjs'
+    }
     if (plan.entry === 'require') {
-      const loaded = createRequire(join(PACKAGE, 'package.json'))('./')
+      const require = createRequire(join(OUT, 'app.js'))
+      const loaded = require('react-headroom')
       observe('exports', {
         exports: {
           default: typeof loaded.default,
           useHeadroom: typeof loaded.useHeadroom,
         },
-        build: 'cjs',
+        build: buildOf(require.resolve('react-headroom')),
+      })
+      return
+    }
+    if (plan.entry === 'deep require') {
+      // The error code of each require(), or null when it loads.
+      const require = createRequire(join(OUT, 'app.js'))
+      const codeOf = path => {
+        try {
+          require(`react-headroom/${path}`)
+          return null
+        } catch (error) {
+          return error.code ?? String(error)
+        }
+      }
+      observe('exports', {
+        'dist/core.js': codeOf('dist/core.js'),
+        'package.json': codeOf('package.json'),
+      })
+      return
+    }
+    if (plan.entry === 'node import') {
+      // Node's own ES module loader, in a process of its own: inside Vitest,
+      // import() goes through Vite's resolver instead.
+      const script = [
+        "const ns = await import('react-headroom')",
+        "console.log(JSON.stringify({ url: import.meta.resolve('react-headroom'), component: typeof ns.default?.default, useHeadroom: typeof ns.useHeadroom }))",
+      ].join('; ')
+      const seen = JSON.parse(
+        execSync(`node --input-type=module -e ${JSON.stringify(script)}`, {
+          cwd: OUT,
+          // Plain Node: no loader or hook that the test runner passes down.
+          env: { ...process.env, NODE_OPTIONS: '' },
+          stdio: 'pipe',
+        }).toString()
+      )
+      observe('exports', {
+        exports: { default: seen.component, useHeadroom: seen.useHeadroom },
+        build: buildOf(seen.url),
       })
       return
     }
@@ -261,9 +356,9 @@ oracleProperty({
         default: typeof loaded.Headroom,
         useHeadroom: typeof loaded.useHeadroom,
       },
-      build: inputs.some(path => path.startsWith('package/dist/esm/'))
-        ? 'esm'
-        : 'cjs',
+      build: buildOf(
+        join(OUT, inputs.find(path => path.endsWith('index.js')) ?? 'none')
+      ),
     })
   }),
   check: (plan, trace, expected) =>
@@ -392,7 +487,9 @@ oracleProperty({
   label: h => h.imports,
   model: () => ({ component: false }),
   driver: runOnce((plan, observe) => {
-    const { code } = bundle(`export { ${plan.imports} } from './package'\n`)
+    const { code } = bundle(
+      `export { ${plan.imports} } from 'react-headroom'\n`
+    )
     observe('bundle', { component: code.includes('headroom-wrapper') })
   }),
   check: (plan, trace, expected) =>

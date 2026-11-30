@@ -80,7 +80,14 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm test:gaps
+      # oracle-gaps exits 0 whatever it finds, so the job reads its result:
+      # it fails on any gap, and on any oracle file that fails before mutation
+      # (which blocks the mutants it owns).
+      - run: |
+          set -o pipefail
+          pnpm test:gaps | tee gaps.log
+          if grep -q '^oracle-gaps: baseline .*failed' gaps.log; then exit 1; fi
+          grep -q '^oracle-gaps: done completed, 0 gaps' gaps.log
       - if: always()
         uses: actions/upload-artifact@v7
         with:

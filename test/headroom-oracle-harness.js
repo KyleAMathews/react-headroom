@@ -551,11 +551,12 @@ export const wrapperHeights = plan =>
   )
 
 // ---------------------------------------------------------------------------
-// The model of the scroll rule (L1; L6 through the parent, L8 through bounds,
-// L9 through focus, L11 through the bottom, L14 through frame times, L15
-// through calls). Its state is the header's state, the reference (position
-// and time of the last in-bounds frame), and whether that frame was at the
-// bottom. Each rule below is one clause of a law; the order is the laws':
+// The model of the scroll rule (L1; L4 through pin's frames, L6 through the
+// parent, L8 through bounds, L9 through focus, L11 through the bottom, L14
+// through frame times, L15 through calls, and L3, L10 and L20 through the
+// changes it predicts and whether each slides). Its state is the header's
+// state, the reference (position and time of the last in-bounds frame), and
+// whether that frame was at the bottom. Each rule below is one clause of a law; the order is the laws':
 // overscroll first, then pinStart, then hiding, then showing.
 // ---------------------------------------------------------------------------
 
@@ -573,7 +574,7 @@ function transitionMs(p, state, moved, time, height) {
   )
 }
 
-function frame(p, state, y, time, max, height) {
+function frame(p, state, y, time, max, height, pin = false) {
   const moved = y - state.lastY
   // L8: overscroll is more than 1px past either end (zoom rounding is less).
   const inBounds = y >= -1 && y <= max + 1
@@ -589,8 +590,12 @@ function frame(p, state, y, time, max, height) {
       moved,
       y,
       bottom: inBounds ? y >= max - 1 : state.bottom,
+      // L20: whether this frame's change slides (unset when nothing changed).
+      animated: mode !== state.mode ? animated : undefined,
+      // A frame that does not move has no speed: its slide's length is not
+      // modelled (L14's histories keep pin off, so only pin frames have one).
       ms:
-        animated && mode !== state.mode
+        animated && mode !== state.mode && moved !== 0
           ? transitionMs(p, state, moved, time, height)
           : null,
     },
@@ -598,6 +603,8 @@ function frame(p, state, y, time, max, height) {
   // L8: a frame past either end changes nothing, not even the reference.
   if (!inBounds) return next(state.mode, 'overscroll', false)
   if (y <= p.pinStart) return next('unfixed', 'unfix', false)
+  // L4: with pin, shown anywhere below pinStart.
+  if (pin) return next('pinned', 'pin', true)
   if (
     y > height + p.pinStart &&
     (state.mode === 'unfixed' ? moved > 0 : moved > p.downTolerance)
@@ -631,25 +638,30 @@ export function scrollRule(plan) {
   const hidesOnAttach = (mode, y, height, props) =>
     mode === 'unfixed' && !props.pin && !props.disable && past(y, height)
   const heights = measuredHeights(plan)
-  const mountMode = hidesOnAttach(
-    'unfixed',
-    plan.mount.y,
-    heights[0],
-    plan.mount
-  )
-    ? 'unpinned'
-    : 'unfixed'
-  let paths = [
-    {
-      state: {
-        mode: mountMode,
-        lastY: plan.mount.y,
-        lastTime: null,
-        bottom: false,
-      },
-      entries: [],
-    },
-  ]
+  let mountState = {
+    mode: hidesOnAttach('unfixed', plan.mount.y, heights[0], plan.mount)
+      ? 'unpinned'
+      : 'unfixed',
+    lastY: plan.mount.y,
+    lastTime: null,
+    bottom: false,
+  }
+  // L4: with pin, attaching at mount asks for a frame, the mount's first.
+  if (plan.mount.pin && !plan.mount.disable) {
+    if (plan.mount.late)
+      throw new Error('the scroll rule does not cover pin with a late parent')
+    mountState = frame(
+      p,
+      mountState,
+      plan.mount.y,
+      16,
+      maxOf(p)[plan.mount.parent],
+      heights[0],
+      true
+    ).state
+  }
+  const mountMode = mountState.mode
+  let paths = [{ state: mountState, entries: [] }]
   plan.steps.forEach((step, index) => {
     const next = []
     for (const path of paths) {
@@ -676,7 +688,8 @@ export function scrollRule(plan) {
           step.y,
           step.time,
           step.max,
-          heights[index]
+          heights[index],
+          step.props.pin
         )
         keep(state, entry)
       } else if (step.kind === 'scroll') {
@@ -689,8 +702,20 @@ export function scrollRule(plan) {
         const mode = path.state.mode === 'unpinned' ? 'pinned' : path.state.mode
         keep(
           { ...path.state, mode },
-          { ...still, mode, rule: 'focus', from: path.state.mode }
+          {
+            ...still,
+            mode,
+            rule: 'focus',
+            from: path.state.mode,
+            animated: mode !== path.state.mode ? true : undefined,
+          }
         )
+      } else if (
+        step.kind === 'call' &&
+        (step.props.pin || step.props.disable)
+      ) {
+        // L15: while pin or disable is set, the props own the state.
+        keep(path.state, still)
       } else if (step.kind === 'call') {
         // L15: an instance method moves the header into its state; a call that
         // names the current state does nothing. The reference stays. A second
@@ -711,6 +736,8 @@ export function scrollRule(plan) {
             rule: 'call',
             from: path.state.mode,
             callbacks: step.then ? callbacks : callbacks.slice(0, 1),
+            // L20: pin() and unpin() slide; unfix() snaps.
+            animated: mode !== path.state.mode ? mode !== 'unfixed' : undefined,
             ms: mode !== last && mode !== 'unfixed' ? 200 : null,
           }
         )
@@ -738,6 +765,21 @@ export function scrollRule(plan) {
                 ? 'unfixed'
                 : reattached.mode
         const attached = { ...reattached, mode: attachedMode }
+        if (step.props.pin && step.props.parent !== 'none') {
+          // L4: with pin, attaching asks for a frame instead, which reads the
+          // new scroller (detaching cancelled the old one's).
+          const { state, entry } = frame(
+            p,
+            reattached,
+            step.parentY,
+            step.time,
+            step.parentMax,
+            heights[index],
+            true
+          )
+          keep(state, { ...entry, from: path.state.mode })
+          continue
+        }
         keep(
           attached,
           attachedMode !== path.state.mode
@@ -749,6 +791,7 @@ export function scrollRule(plan) {
                 from: path.state.mode,
                 moved: 0,
                 y: step.parentY,
+                animated: false,
               }
             : still
         )
@@ -778,12 +821,50 @@ export function scrollRule(plan) {
               )
             ? { ...enabled, mode: 'unpinned' }
             : enabled
+        if (
+          !step.props.disable &&
+          step.props.pin &&
+          step.props.parent !== 'none'
+        ) {
+          // L4: enabling attaches, and with pin that asks for a frame.
+          const framed = frame(
+            p,
+            enabled,
+            step.parentY,
+            step.time,
+            step.parentMax,
+            heights[index],
+            true
+          )
+          keep(framed.state, { ...framed.entry, from: path.state.mode })
+          continue
+        }
         keep(state, {
           ...still,
           mode: state.mode,
           rule: 'disable',
           from: path.state.mode,
+          // L20: disabling unfixes, and enabling hides, without a slide.
+          animated: state.mode !== path.state.mode ? false : undefined,
         })
+      } else if (step.kind === 'toggle' && step.prop === 'pin') {
+        // L4: turning pin on or off applies at the next frame, which reads the
+        // parent where it is; with no scroller (disabled, or no parent) there
+        // is none.
+        if (step.props.disable || step.props.parent === 'none') {
+          keep(path.state, still)
+          continue
+        }
+        const { state, entry } = frame(
+          p,
+          path.state,
+          step.parentY,
+          step.time,
+          step.parentMax,
+          heights[index],
+          step.props.pin
+        )
+        keep(state, entry)
       } else if (
         step.kind === 'resize' ||
         step.kind === 'swap' ||

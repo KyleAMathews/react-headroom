@@ -42,6 +42,14 @@
   "main": "dist/index.js",
   "module": "dist/esm/index.js",
   "types": "index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "module": "./dist/esm/index.js",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
   "sideEffects": false,
   "peerDependencies": {
     "react": "^16.9.0 || ^17 || ^18 || ^19"
