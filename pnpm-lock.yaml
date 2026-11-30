@@ -27,11 +27,11 @@ importers:
         specifier: ^9.39.5
         version: 9.39.5
       '@tanstack/eslint-plugin-oracles':
-        specifier: https://pkg.pr.new/TanStack/oracles/@tanstack/eslint-plugin-oracles@4749f61
-        version: https://pkg.pr.new/TanStack/oracles/@tanstack/eslint-plugin-oracles@4749f61(eslint@9.39.5)
+        specifier: https://pkg.pr.new/TanStack/oracles/@tanstack/eslint-plugin-oracles@b3dbde0
+        version: https://pkg.pr.new/TanStack/oracles/@tanstack/eslint-plugin-oracles@b3dbde0(eslint@9.39.5)
       '@tanstack/oracles':
-        specifier: https://pkg.pr.new/TanStack/oracles/@tanstack/oracles@4749f61
-        version: https://pkg.pr.new/TanStack/oracles/@tanstack/oracles@4749f61(fast-check@4.10.2)(vitest@4.1.12(jsdom@25.0.1)(vite@8.3.6(esbuild@0.25.12)))
+        specifier: https://pkg.pr.new/TanStack/oracles/@tanstack/oracles@b3dbde0
+        version: https://pkg.pr.new/TanStack/oracles/@tanstack/oracles@b3dbde0(fast-check@4.10.2)(vitest@4.1.12(jsdom@25.0.1)(vite@8.3.6(esbuild@0.25.12)))
       acorn:
         specifier: ^8.19.0
         version: 8.19.0
@@ -983,15 +983,15 @@ packages:
   '@standard-schema/spec@1.1.0':
     resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==}
 
-  '@tanstack/eslint-plugin-oracles@https://pkg.pr.new/TanStack/oracles/@tanstack/eslint-plugin-oracles@4749f61':
-    resolution: {tarball: https://pkg.pr.new/TanStack/oracles/@tanstack/eslint-plugin-oracles@4749f61}
+  '@tanstack/eslint-plugin-oracles@https://pkg.pr.new/TanStack/oracles/@tanstack/eslint-plugin-oracles@b3dbde0':
+    resolution: {tarball: https://pkg.pr.new/TanStack/oracles/@tanstack/eslint-plugin-oracles@b3dbde0}
     version: 0.0.0
     engines: {node: '>=20'}
     peerDependencies:
       eslint: ^9.0.0 || ^10.0.0
 
-  '@tanstack/oracles@https://pkg.pr.new/TanStack/oracles/@tanstack/oracles@4749f61':
-    resolution: {tarball: https://pkg.pr.new/TanStack/oracles/@tanstack/oracles@4749f61}
+  '@tanstack/oracles@https://pkg.pr.new/TanStack/oracles/@tanstack/oracles@b3dbde0':
+    resolution: {tarball: https://pkg.pr.new/TanStack/oracles/@tanstack/oracles@b3dbde0}
     version: 0.0.0
     engines: {node: '>=20'}
     hasBin: true
@@ -3415,11 +3415,11 @@ snapshots:
 
   '@standard-schema/spec@1.1.0': {}
 
-  '@tanstack/eslint-plugin-oracles@https://pkg.pr.new/TanStack/oracles/@tanstack/eslint-plugin-oracles@4749f61(eslint@9.39.5)':
+  '@tanstack/eslint-plugin-oracles@https://pkg.pr.new/TanStack/oracles/@tanstack/eslint-plugin-oracles@b3dbde0(eslint@9.39.5)':
     dependencies:
       eslint: 9.39.5
 
-  '@tanstack/oracles@https://pkg.pr.new/TanStack/oracles/@tanstack/oracles@4749f61(fast-check@4.10.2)(vitest@4.1.12(jsdom@25.0.1)(vite@8.3.6(esbuild@0.25.12)))':
+  '@tanstack/oracles@https://pkg.pr.new/TanStack/oracles/@tanstack/oracles@b3dbde0(fast-check@4.10.2)(vitest@4.1.12(jsdom@25.0.1)(vite@8.3.6(esbuild@0.25.12)))':
     dependencies:
       fast-check: 4.10.2
       typescript-for-tanstack-oracles: typescript@5.9.3

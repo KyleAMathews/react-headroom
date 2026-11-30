@@ -165,7 +165,10 @@ export function createHeadroom(initialOptions, onChange) {
     const element = options.parent()
     if (element && element === scroller) return
     detach()
-    if (!element) return schedule('lookup', attach)
+    if (!element) {
+      schedule('lookup', attach)
+      return
+    }
     scroller = element
     view = windowOf(element)
     const doc = view && view.document
