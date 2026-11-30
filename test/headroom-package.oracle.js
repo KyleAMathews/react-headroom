@@ -381,6 +381,7 @@ oracleProperty({
     {
       name: 'a bundler that took the CommonJS build',
       law: 'package entry points',
+      history: { enumerated: 1 },
       corrupt: (trace, plan) =>
         plan.entry !== 'bundler'
           ? undefined
@@ -431,6 +432,7 @@ oracleProperty({
     {
       name: "a file without 'use client'",
       law: "package 'use client'",
+      history: { enumerated: 0 },
       corrupt: trace =>
         trace.map(o =>
           o.checkpoint === 'first' ? { ...o, value: { directive: null } } : o
@@ -470,6 +472,7 @@ oracleProperty({
     {
       name: 'raf back as a dependency',
       law: 'package dependencies',
+      history: { enumerated: 0 },
       corrupt: trace =>
         trace.map(o =>
           o.checkpoint === 'manifest'
@@ -512,6 +515,7 @@ oracleProperty({
     {
       name: 'the component kept',
       law: 'package tree-shaking',
+      history: { enumerated: 0 },
       corrupt: trace =>
         trace.map(o =>
           o.checkpoint === 'bundle' ? { ...o, value: { component: true } } : o
@@ -554,6 +558,7 @@ oracleProperty({
     {
       name: 'a stale file in dist',
       law: 'package contents',
+      history: { enumerated: 0 },
       corrupt: trace =>
         trace.map(o =>
           o.checkpoint === 'files'
@@ -597,6 +602,7 @@ oracleProperty({
     {
       name: 'a bundle over budget',
       law: 'package size',
+      history: { enumerated: 0 },
       corrupt: trace =>
         trace.map(o =>
           o.checkpoint === 'size'

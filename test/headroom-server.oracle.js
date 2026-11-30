@@ -337,6 +337,7 @@ oracleProperty({
     {
       name: 'a header that renders pinned',
       law: 'first render',
+      history: { constructed: 'pin, with every pass-through prop' },
       corrupt: trace =>
         trace.map(o =>
           o.checkpoint === 'component'
