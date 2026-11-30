@@ -380,6 +380,7 @@ const scrollRuleLaw = {
     {
       name: 'a pinned header reported as unpinned',
       law: 'scroll rule',
+      history: { constructed: 'hide, show fast, hide again' },
       corrupt: trace => {
         const i = trace.findIndex(
           o => o.checkpoint === 'step' && o.value.mode === 'pinned'
@@ -758,6 +759,7 @@ oracleProperty({
     {
       name: 'an unpinned header left in the page flow',
       law: 'class and styles agree',
+      history: { constructed: 'hide with a 2rem offset' },
       corrupt: (trace, plan) => {
         const i = trace.findIndex(
           o =>
@@ -774,6 +776,7 @@ oracleProperty({
     {
       name: 'a wrapper with the wrong height',
       law: 'class and styles agree',
+      history: { constructed: 'header content grows, no window resize' },
       corrupt: trace =>
         replaceAt(
           trace,
@@ -995,6 +998,7 @@ const callbacksLaw = {
     {
       name: 'a callback fired twice',
       law: 'one callback per change',
+      history: { constructed: 'hide, show and return to the top' },
       corrupt: trace => {
         const i = trace.findIndex(
           o => o.checkpoint === 'step' && o.value.callbacks.length === 1
@@ -1176,6 +1180,7 @@ const pinLaw = {
     {
       name: 'a pinned header that hid',
       law: 'pin',
+      history: { constructed: 'pin, scroll down, return to the top' },
       corrupt: (trace, plan) => {
         const i = trace.findIndex(
           o =>
@@ -1381,6 +1386,7 @@ const disableLaw = {
     {
       name: 'a disabled header that pinned',
       law: 'disable',
+      history: { constructed: 'hide, show, disable, scroll' },
       corrupt: (trace, plan) => {
         const i = trace.findIndex(
           o =>
@@ -2075,11 +2081,24 @@ const parentLaw = {
     {
       name: 'the new parent ignored',
       law: 'parent',
-      corrupt: trace => {
-        const i = trace.findIndex(
-          o => o.checkpoint === 'step' && o.value.mode !== 'unfixed'
+      history: {
+        constructed: 'hidden on the window, switch to the div, scroll it down',
+      },
+      // After the parent changes, the header follows the new parent: a step
+      // there that shows a change of the new parent's, reported as unfixed.
+      corrupt: (trace, plan) => {
+        const changed = plan.steps.findIndex(
+          step => step.kind === 'toggle' && step.prop === 'parent'
         )
-        return i === -1 ? undefined : replaceAt(trace, i, { mode: 'unfixed' })
+        const i = trace.findIndex(
+          o =>
+            o.checkpoint === 'step' &&
+            o.value.step - 1 > changed &&
+            o.value.mode !== 'unfixed'
+        )
+        return changed === -1 || i === -1
+          ? undefined
+          : replaceAt(trace, i, { mode: 'unfixed' })
       },
     },
   ],
@@ -2291,6 +2310,7 @@ const cleanupLaw = {
     {
       name: 'a listener left after unmount',
       law: 'cleanup',
+      history: { constructed: 'change parent, then unmount' },
       corrupt: trace =>
         trace.map(o =>
           o.checkpoint === 'unmount'
@@ -2301,6 +2321,9 @@ const cleanupLaw = {
     {
       name: 'a callback after unmount',
       law: 'cleanup',
+      history: {
+        constructed: 'pinned, then unmount with a scroll to the top pending',
+      },
       corrupt: trace =>
         trace.map(o =>
           o.checkpoint === 'unmount'
@@ -2486,10 +2509,15 @@ const overscrollLaw = {
     {
       name: 'a bounce that showed the header',
       law: 'overscroll',
-      corrupt: trace => {
-        const i = trace.findIndex(
-          o => o.checkpoint === 'step' && o.value.mode === 'unpinned'
-        )
+      history: { constructed: 'hide, reach the bottom, bounce, settle' },
+      // The bounce: a hidden header's step past either end of the scroller.
+      corrupt: (trace, plan) => {
+        const i = trace.findIndex(o => {
+          if (o.checkpoint !== 'step' || o.value.mode !== 'unpinned')
+            return false
+          const { y, max } = plan.steps[o.value.step - 1]
+          return y < -1 || y > max + 1
+        })
         return i === -1 ? undefined : replaceAt(trace, i, { mode: 'pinned' })
       },
     },
@@ -2616,6 +2644,7 @@ const focusLaw = {
     {
       name: 'focus left the header hidden',
       law: 'focus',
+      history: { constructed: 'hide, then Tab into the header' },
       corrupt: (trace, plan) => {
         const i = trace.findIndex(
           o =>
@@ -2726,6 +2755,7 @@ oracleProperty({
     {
       name: 'a wrapper that missed a change',
       law: 'wrapper state class',
+      history: { constructed: 'hide and show' },
       corrupt: trace => {
         const i = trace.findIndex(
           o => o.checkpoint === 'step' && o.value.mode === 'pinned'
@@ -2877,6 +2907,7 @@ oracleProperty({
     {
       name: 'bottom class missing at the bottom',
       law: 'bottom class',
+      history: { constructed: 'scroll to the bottom, bounce, leave' },
       corrupt: (trace, plan) => {
         const i = trace.findIndex(
           o =>
@@ -2983,6 +3014,9 @@ oracleProperty({
     {
       name: 'bottom class at the top of the page',
       law: 'bottom class with pin',
+      history: {
+        constructed: 'a body that scrolls itself, pinned at mount at its top',
+      },
       corrupt: trace =>
         replaceAt(
           trace,
@@ -3076,6 +3110,9 @@ oracleProperty({
     {
       name: 'a default class left in place',
       law: 'class names',
+      history: {
+        constructed: 'rename every key, hide, show, go to the bottom',
+      },
       corrupt: trace =>
         replaceAt(
           trace,
@@ -3300,6 +3337,7 @@ const speedLaw = {
     {
       name: 'a transition that kept 200ms',
       law: 'transition speed',
+      history: { constructed: 'hide, then show fast at 33ms per frame' },
       corrupt: (trace, plan) => {
         if (!plan.params.matchScrollSpeed) return undefined
         const i = trace.findIndex(
@@ -3609,6 +3647,7 @@ oracleProperty({
     {
       name: 'a repeated call that fired again',
       law: 'instance methods',
+      history: { constructed: 'unpin, pin and unfix by hand, twice each' },
       corrupt: (trace, plan) => {
         const i = trace.findIndex(
           o =>
@@ -3736,6 +3775,7 @@ const defaultsLaw = {
     {
       name: 'a default tolerance of 0',
       law: 'defaults',
+      history: { constructed: 'hide, then scroll up exactly 5px' },
       corrupt: (trace, plan) => {
         const i = trace.findIndex(
           o =>
@@ -3854,6 +3894,9 @@ const idleRendersLaw = {
     {
       name: 'a render on every frame',
       law: 'no idle renders',
+      history: {
+        constructed: 'small scrolls inside the header, and the other scroller',
+      },
       corrupt: trace =>
         trace.map(o =>
           o.checkpoint === 'step'
@@ -4007,6 +4050,7 @@ oracleProperty({
     {
       name: 'a wrapper that followed a resize while not tracking',
       law: 'calcHeightOnResize',
+      history: { constructed: 'not tracking, resize, track again, resize' },
       corrupt: (trace, plan) => {
         const i = trace.findIndex(
           o =>
@@ -4143,6 +4187,7 @@ const transitionClassLaw = {
     {
       name: 'both classes at once',
       law: 'disable-animation class',
+      history: { constructed: 'hide, show, return to the top' },
       corrupt: trace => {
         const i = trace.findIndex(
           o =>
@@ -4417,6 +4462,7 @@ const workLaw = {
     {
       name: 'one frame per scroll event',
       law: 'work',
+      history: { constructed: 'two scroll events before one frame' },
       corrupt: (trace, plan) => {
         const i = trace.findIndex(
           o =>
@@ -4434,6 +4480,10 @@ const workLaw = {
     {
       name: 'a frame left queued after unmount',
       law: 'work',
+      history: {
+        constructed:
+          'small scrolls inside the header, then unmount with a scroll pending',
+      },
       corrupt: trace =>
         trace.map(o =>
           o.checkpoint === 'unmount'
