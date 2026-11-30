@@ -9,7 +9,7 @@
  *   import Headroom, { useHeadroom } from 'react-headroom' (a bundler) // → the ES module build
  *   every file in the tarball                      // → parses as ES2019 (webpack 4)
  *   import { useHeadroom } from 'react-headroom'   // → no Headroom in the bundle
- *   the app's bundle, minified and gzipped         // → at most 2,600 bytes
+ *   the app's bundle, minified and gzipped         // → at most 2,700 bytes
  *
  * Why would a build that every test passes break an app? The tests run the
  * source; an app runs dist. A new syntax in src passes through Babel's
@@ -23,9 +23,9 @@
  * component and the hook start with 'use client' in both builds (P3); the
  * package has no dependencies (P4); a bundle that imports only useHeadroom
  * holds none of the component's code (P5); the tarball holds exactly
- * package.json, README.md, LICENSE, and a CommonJS and an ES module file for
- * each module in src (P6); and the bundle of the component and the hook,
- * minified and gzipped with React external, is at most 2,600 bytes (P7).
+ * package.json, README.md, LICENSE, the types (index.d.ts), and a CommonJS
+ * and an ES module file for each module in src (P6); and the bundle of the component and the hook,
+ * minified and gzipped with React external, is at most 2,700 bytes (P7).
  *
  * The driver builds a copy of the package with its build script and packs it
  * once per run, in its own directory under .oracle-package/ (inside the
@@ -69,7 +69,7 @@ for (const name of readdirSync(RUNS))
 const OUT = mkdtempSync(join(RUNS, 'run-'))
 process.on('exit', () => rmSync(OUT, { recursive: true, force: true }))
 const PACKAGE = join(OUT, 'package')
-const BUDGET = 2600
+const BUDGET = 2700
 // The modules in src: each ships as dist/<name> and dist/esm/<name>.
 const MODULES = readdirSync(join(ROOT, 'src'))
   .filter(name => name.endsWith('.js'))
@@ -87,6 +87,7 @@ function tarball() {
     '.babelrc',
     'README.md',
     'LICENSE',
+    'index.d.ts',
   ])
     cpSync(join(ROOT, name), join(source, name), { recursive: true })
   // A dist left by an older build, with a module src no longer has.
@@ -148,7 +149,7 @@ const IMPORT = `import Headroom, { useHeadroom } from './package'\nexport { Head
 const LIMITS =
   'One bundler (esbuild) stands for the others; ES2019 stands for webpack 4 (acorn 6).'
 const AUTHORITY =
-  'Decisions by Kyle Mathews (GitHub KyleAMathews), 2026-11-12: build for modern browsers in syntax that webpack 4 parses (review finding V2); ship an ES module build beside the CommonJS one; no runtime dependencies (raf dropped); keep the package small; cover the package in the oracles (review findings W5, W6, W7)'
+  'Decisions by Kyle Mathews (GitHub KyleAMathews), 2026-11-12: build for modern browsers in syntax that webpack 4 parses; ship an ES module build beside the CommonJS one; no runtime dependencies (raf dropped); keep the package small; cover the package in the oracles'
 
 const runOnce = fn => async (plan, observe) => {
   try {
@@ -384,7 +385,7 @@ oracleProperty({
   law: {
     statement:
       "For a bundle that imports only useHeadroom, the bundle holds none of the component's code (its class names and its render).",
-    authority: `${AUTHORITY}; review finding W6 ("sideEffects": false).`,
+    authority: `${AUTHORITY}; "sideEffects": false.`,
     limits: LIMITS,
   },
   histories: { enumerated: [{ imports: 'useHeadroom' }] },
@@ -421,8 +422,8 @@ oracleProperty({
   owns: ['package.json', '.babelrc'],
   law: {
     statement:
-      'For the tarball, built over a dist that an older build left, the files are exactly package.json, README.md, LICENSE, and dist/<name> and dist/esm/<name> for each module in src.',
-    authority: `${AUTHORITY}; review finding W7 (stale files in dist); issue #129 (config shipped).`,
+      'For the tarball, built over a dist that an older build left, the files are exactly package.json, README.md, LICENSE, index.d.ts (the types), and dist/<name> and dist/esm/<name> for each module in src.',
+    authority: `${AUTHORITY}; stale files in dist; issue #129 (config shipped); decision by Kyle Mathews (GitHub KyleAMathews), 2026-11-30: ship TypeScript types in the package.`,
     limits: LIMITS,
   },
   histories: { enumerated: [{ modules: MODULES }] },
@@ -431,6 +432,7 @@ oracleProperty({
     [
       'LICENSE',
       'README.md',
+      'index.d.ts',
       'package.json',
       ...plan.modules.flatMap(name => [`dist/${name}`, `dist/esm/${name}`]),
     ].sort(),
@@ -464,7 +466,7 @@ oracleProperty({
   owns: ['package.json', '.babelrc'],
   law: {
     statement: `For an app's bundle of the component and the hook (minified, React external), the gzipped size is at most ${BUDGET} bytes.`,
-    authority: `${AUTHORITY}; the budget is the size after the size pass (2,493 bytes) with about 4% to spare.`,
+    authority: `${AUTHORITY}; decision by Kyle Mathews (GitHub KyleAMathews), 2026-11-30: the budget is the size after the height fix for a scaled ancestor (2,625 bytes) with about 3% to spare.`,
     limits: LIMITS,
   },
   histories: { enumerated: [{ imports: 'both' }] },

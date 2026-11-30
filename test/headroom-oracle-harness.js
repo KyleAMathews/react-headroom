@@ -63,6 +63,16 @@ const other = scroller => (scroller === 'window' ? 'div' : 'window')
 // window. With no parent, nothing scrolls the header.
 const nextParent = { window: 'div', div: 'none', none: 'window' }
 
+// An ancestor's transform: scale(s) around the header (a scaled modal, a page
+// transition). It scales what the user sees, not the header's own CSS px, so
+// every law holds with the same numbers. Below 1 only: a larger scale would
+// overflow the page sideways and add a scrollbar the plan does not have.
+export const scale = fc.constantFrom(1, 0.5, 0.8)
+
+// The header's box-sizing: the browser default, or the border-box that many
+// stylesheets set on every element.
+export const boxSizing = fc.constantFrom('content-box', 'border-box')
+
 // The documented defaults (README, Props).
 export const DOC_DEFAULTS = {
   upTolerance: 5,
@@ -92,8 +102,8 @@ export const DOC_DEFAULTS = {
 // Mount parent `late` is the div, returned by `parent()` only after mount, as
 // a ref is. The props vary the tolerances, pinStart, inline styles,
 // unpinnedOffset, a renaming of any class, matchScrollSpeed, a wrapperStyle
-// height, calcHeightOnResize, whether a ResizeObserver exists, and its entry
-// shape.
+// height, calcHeightOnResize, whether a ResizeObserver exists, its entry
+// shape, the scale of a transformed ancestor, and the header's box-sizing.
 // ---------------------------------------------------------------------------
 
 export function historiesOf({
@@ -122,6 +132,7 @@ export function historiesOf({
   pageAs = fc.constant('window'),
   matchScrollSpeed = fc.boolean(),
   calcHeightOnResize = fc.constant(true),
+  disableInlineStyles = fc.boolean(),
   params,
 }) {
   const scroll = fc.record({
@@ -204,7 +215,7 @@ export function historiesOf({
         pinStart: fc.oneof(fc.constant(0), fc.integer({ min: 0, max: 150 })),
         upTolerance: fc.integer({ min: 0, max: 10 }),
         downTolerance: fc.integer({ min: 0, max: 10 }),
-        disableInlineStyles: fc.boolean(),
+        disableInlineStyles,
         unpinnedOffset: fc.option(
           fc.oneof(
             // Numbers are px, negative ones too (the header moves down).
@@ -232,6 +243,8 @@ export function historiesOf({
         calcHeightOnResize,
         resizeObserver: fc.boolean(),
         strictMode: fc.boolean(),
+        scale,
+        boxSizing,
         // A horizontal scrollbar on the page, in px.
         scrollbar: fc.constantFrom(0, 15),
         resizeEntries: fc.constantFrom('array', 'object', 'contentRect'),

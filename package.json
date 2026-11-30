@@ -15,22 +15,22 @@
     "@eslint/js": "^9.39.5",
     "@tanstack/eslint-plugin-oracles": "https://pkg.pr.new/TanStack/oracles/@tanstack/eslint-plugin-oracles@b3dbde0",
     "@tanstack/oracles": "https://pkg.pr.new/TanStack/oracles/@tanstack/oracles@b3dbde0",
+    "@types/react": "^19.3.3",
     "acorn": "^8.19.0",
     "esbuild": "^0.25.12",
     "eslint": "^9.39.5",
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-react": "^7.37.5",
     "fast-check": "^4.10.2",
+    "gh-pages": "^6.3.0",
     "globals": "^17.14.0",
     "jsdom": "^25.0.1",
     "playwright": "^1.65.0",
     "prettier": "^3.9.10",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
+    "typescript": "^7.0.2",
     "vitest": "^4.1.12"
-  },
-  "directories": {
-    "example": "examples"
   },
   "homepage": "https://github.com/KyleAMathews/react-headroom",
   "keywords": [
@@ -41,6 +41,7 @@
   "license": "MIT",
   "main": "dist/index.js",
   "module": "dist/esm/index.js",
+  "types": "index.d.ts",
   "sideEffects": false,
   "peerDependencies": {
     "react": "^16.9.0 || ^17 || ^18 || ^19"
@@ -51,19 +52,26 @@
   },
   "scripts": {
     "build": "node -e \"fs.rmSync('dist', { recursive: true, force: true })\" && babel --env-name cjs src --out-dir dist && babel src --out-dir dist/esm",
-    "test": "pnpm unit-test && pnpm test:oracles && pnpm lint",
-    "unit-test": "vitest run",
+    "prepack": "pnpm build",
+    "test": "pnpm unit-test && pnpm test:oracles && pnpm test:types && pnpm lint && pnpm format:check",
+    "unit-test": "vitest run --dir test",
     "test:oracles": "vitest run --config vitest.oracle.config.mjs",
     "test:oracles:chrome": "ORACLE_BROWSER=chrome vitest run --config vitest.oracle.config.mjs test/headroom.oracle.js",
     "test:gaps": "oracle-gaps --package . --source src/index.js,src/Headroom.js,src/core.js,src/useHeadroom.js,src/shouldUpdate.js --config vitest.oracle.config.mjs --seed 1 --out .oracle-gaps/out",
-    "test-watch": "vitest",
-    "lint": "eslint src test",
-    "lint:fix": "eslint src test --fix",
-    "format": "prettier --write \"src/**/*.{js,jsx}\" \"test/**/*.js\"",
-    "publish-patch": "pnpm build && npm version patch && npm publish; git push; git push --tags"
+    "test:types": "tsc -p test/types",
+    "test-watch": "vitest --dir test",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write \"src/**/*.js\" \"test/**/*.{js,ts,tsx}\" \"demo/**/*.{js,jsx,css,html}\" index.d.ts",
+    "format:check": "prettier --check \"src/**/*.js\" \"test/**/*.{js,ts,tsx}\" \"demo/**/*.{js,jsx,css,html}\" index.d.ts",
+    "demo": "pnpm build && pnpm --filter react-headroom-demo dev",
+    "demo:build": "pnpm build && pnpm --filter react-headroom-demo build",
+    "demo:deploy": "pnpm demo:build && gh-pages --dist demo/dist --dotfiles --nojekyll",
+    "release": "pnpm test && npm publish && git push --follow-tags"
   },
   "packageManager": "pnpm@11.1.0",
   "files": [
-    "dist"
+    "dist",
+    "index.d.ts"
   ]
 }

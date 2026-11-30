@@ -15,9 +15,9 @@ import { createHeadroom, initialSnapshot } from './core'
  * pinned) or snaps (a hide from unfixed, an unfix, disable), and
  * `transitionMs` how long the last slide lasted (200, or 100-400 with
  * matchScrollSpeed); animated is undefined before the first change, and
- * transitionMs before the first slide. Attach `ref` to the header element: the hook
- * measures it and pins it when keyboard focus moves into it while it is
- * hidden.
+ * transitionMs before the first slide. Attach `ref` to the header element:
+ * the hook measures it and pins it when keyboard focus moves into it while it
+ * is hidden.
  */
 export default function useHeadroom(options = {}) {
   // What the hook shows starts as what the controller starts from.

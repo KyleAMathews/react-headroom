@@ -7,11 +7,14 @@ import oracles from '@tanstack/eslint-plugin-oracles'
 export default [
   {
     ignores: [
-      'dist/',
-      'www/',
-      'node_modules/',
+      '**/dist/',
+      '**/node_modules/',
       '.oracle-gaps/',
       '.oracle-package/',
+      // Local checkouts and agent state, not this repository's code.
+      '.worktrees/',
+      '.claude/',
+      '.isaac/',
     ],
   },
   js.configs.recommended,
@@ -30,6 +33,11 @@ export default [
     },
   },
   prettier,
+  // The demo site: JSX in .jsx files, with React's automatic runtime.
+  {
+    files: ['demo/**/*.jsx'],
+    ...react.configs.flat['jsx-runtime'],
+  },
   // The React 16 and 17 render path: written for React 17's API.
   {
     files: ['test/oracle-react-legacy.js'],

@@ -54,6 +54,21 @@ function windowOf(element) {
 // How far a box can scroll.
 const range = box => box.scrollHeight - box.clientHeight
 
+// A header's border-box height in its own CSS px: with fractions, which
+// offsetHeight rounds, and without an ancestor's transform, which
+// getBoundingClientRect applies. An element with no height of its own
+// (display: inline or none) has only its rect.
+function heightOf(element) {
+  const style = getComputedStyle(element)
+  let height = parseFloat(style.height)
+  if (style.boxSizing !== 'border-box')
+    for (const side of ['Top', 'Bottom'])
+      height +=
+        parseFloat(style['padding' + side]) +
+        parseFloat(style['border' + side + 'Width'])
+  return height || element.getBoundingClientRect().height
+}
+
 const withDefaults = given => {
   const merged = {}
   for (const key in DEFAULT_OPTIONS)
@@ -199,7 +214,7 @@ export function createHeadroom(initialOptions, onChange) {
   }
 
   function measure() {
-    snapshot.height = header.getBoundingClientRect().height
+    snapshot.height = heightOf(header)
     emit()
   }
   const onWindowResize = () => schedule('measure', measure)

@@ -147,7 +147,7 @@ oracleProperty({
     statement:
       "For every set of props, the first render of <Headroom> and of a component that calls useHeadroom, on a server with no window, does not throw or log, and shows the header unfixed: the wrapper is the tag's element with headroom-wrapper, headroom-wrapper--unfixed (as renamed) and className, and wrapperStyle; the header has headroom and headroom--unfixed and no other state, transition or bottom class, the unfixed inline styles with style merged over them (only style with disableInlineStyles), and every other prop; useHeadroom returns state 'unfixed' with animated and transitionMs undefined.",
     authority:
-      'README ("react-headroom is a client component (its files start with \'use client\'), so you can render it from a server component"; the states table: unfixed is "in its place in the page"); issue #211; decision by Kyle Mathews (GitHub KyleAMathews), 2026-11-12: cover what the oracles should (the first render, review round 3 item N3).',
+      'README ("react-headroom is a client component (its files start with \'use client\'), so you can render it from a server component"; the states table: unfixed is "in its place in the page"); issue #211; decision by Kyle Mathews (GitHub KyleAMathews), 2026-11-12: the oracles cover the first render.',
     limits:
       'One render with react-dom/server; no hydration, which renders the same markup first.',
   },

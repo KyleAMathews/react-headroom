@@ -1,6 +1,19 @@
 # Changelog
 
-## 3.3.0 (unreleased)
+## 4.0.0 (unreleased)
+
+### Breaking
+
+- React 16.9 or later (was 16.3). The tests run on React 16.9, 17, 18 and 19.
+- The build targets modern browsers (browserslist `defaults`, ES2019 syntax)
+  instead of ES5, and drops vendor-prefixed inline styles: Internet Explorer
+  is no longer supported.
+- `Headroom.propTypes` and `Headroom.defaultProps` are gone (see Removed).
+- With `pin`, the header is in place (`unfixed`) at or above `pinStart`
+  instead of pinned (see Changed).
+- The package ships only `dist/` and the types: `src/`, `test/` and
+  `dist/supportsPassiveEvents.js` are no longer in it, so a deep import of
+  any of them breaks.
 
 ### Fixed
 
@@ -20,7 +33,8 @@
 - Keyboard focus moving into a hidden header now shows it (#176).
 - The wrapper follows the header's exact height, fractions included, through
   any size change, whatever the parent, with a `ResizeObserver` (#166, #133,
-  #174, #92).
+  #174, #92). The height is the header's own layout height, so a header inside
+  a scaled ancestor (`transform: scale()`) keeps its full space.
 - A header that mounts while the page is already scrolled (Back navigation)
   starts hidden, so the first scroll up shows it; re-attaching to a new
   `parent`, or enabling after `disable`, measures from the new position
@@ -67,6 +81,8 @@
 - A `headroom--bottom` class while the scroller is at its bottom (#107).
 - `matchScrollSpeed`, to time the slide to the scroll speed (#94).
 - `wrapperStyle.height` now replaces the measured height (#179, #166).
+- TypeScript types (`index.d.ts`) for the component, its props and instance
+  methods, and `useHeadroom`. They replace `@types/react-headroom`.
 - Documented the instance methods `pin()`, `unpin()` and `unfix()`, the
   `calcHeightOnResize` prop, the `headroom-disable-animation` class, and that
   `upTolerance` and `downTolerance` are speeds in px per frame (#172, #113).
@@ -104,6 +120,7 @@
 - The `shallowequal` dependency: `<Headroom>` is a `PureComponent` that renders
   only when something it shows changes.
 - Vendor-prefixed inline styles and the passive-listener feature check.
+- `src/`, `test/` and `dist/supportsPassiveEvents.js` from the package.
 
 ### Internal
 
@@ -114,6 +131,7 @@
   tarball (ES2019 syntax, entry points, `'use client'`, no dependencies,
   tree-shaking, contents, size). They run under React 16.9, 17, 18 and 19, and
   the behavior oracle also runs its histories in Chrome through Playwright, with a
-  mutation gap check in CI (all 315 mutants killed).
+  mutation gap check in CI that kills every mutant.
 - Babel 7, ESLint 9, Vitest, pnpm and GitHub Actions replace the old toolchain.
+- A new demo site (`demo/`, Vite) replaces the Gatsby 1 one (`www/`).
 - Credited headroom.js in LICENSE and the README (#144).

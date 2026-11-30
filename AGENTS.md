@@ -5,16 +5,29 @@ and `src/useHeadroom.js` (the hook) are views over it. `src/shouldUpdate.js`
 decides what one animation frame does. The README documents every prop and
 behavior; the oracle states each one as a law.
 
+Needs Node 22.13 or later and pnpm 11 (`packageManager`); the Chrome run
+also needs Google Chrome installed.
+
+- `pnpm test`: the unit tests, the oracles and lint, as CI's test job runs
+  them. `pnpm build` writes `dist/` (CommonJS) and `dist/esm/`.
 - `pnpm unit-test`: the `shouldUpdate` unit tests.
 - `pnpm test:oracles`: the oracles (`test/headroom.oracle.js`, the first
   render in `test/headroom-server.oracle.js`, and the packed package in
   `test/headroom-package.oracle.js`), under the React version installed (CI
-  also runs them under React 16.9, 17 and 19).
+  also runs them under React 16.9, 17 and 19). When you change an oracle or
+  owned code, run them through the gap check instead (below).
 - `pnpm test:oracles:chrome`: the behavior oracle with its histories played in
   Chrome through Playwright (the installed Chrome), instead of jsdom's
   stand-ins. The gap check runs in jsdom: `@tanstack/oracles` runs only in
   Node (TanStack/oracles#49).
-- `pnpm lint`: ESLint, with the oracle rules for oracle files.
+- `pnpm lint`: ESLint, with the oracle rules for oracle files. `pnpm format`
+  formats with Prettier; `pnpm format:check` checks it.
+- `pnpm demo` and `pnpm demo:build`: the demo site in `demo/` (Vite), on the
+  package's built `dist/`. `pnpm demo:deploy` publishes it to the `gh-pages`
+  branch (https://kyleamathews.github.io/react-headroom/).
+- Release, by hand: `npm version <version>` (commits and tags), then
+  `pnpm release` (tests, publishes to npm, which builds first, and pushes the
+  commit and tag).
 
 <!-- BEGIN @tanstack/oracles (template 4) -->
 

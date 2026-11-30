@@ -3,7 +3,7 @@
 Hide your header until you need it. When the user scrolls down, the header
 slides out of view; when they scroll up, it slides back in.
 
-[Demo](http://kyleamathews.github.io/react-headroom) · [Changelog](CHANGELOG.md)
+[Demo](https://kyleamathews.github.io/react-headroom/) · [Changelog](https://github.com/KyleAMathews/react-headroom/blob/master/CHANGELOG.md)
 
 ## Install
 
@@ -13,7 +13,7 @@ npm install react-headroom
 
 Works with React 16.9 and later: the tests run on React 16.9, 17, 18 and 19,
 for both the component and `useHeadroom`. The build targets modern browsers
-(browserslist `defaults`); it has no dependencies. It needs `requestAnimationFrame`, which
+(browserslist `defaults`); it has no dependencies, and ships its TypeScript types. It needs `requestAnimationFrame`, which
 every browser has, and so do Jest's and Vitest's jsdom environments (a
 hand-built jsdom needs `pretendToBeVisual: true`).
 
@@ -196,7 +196,8 @@ This library is tested with [oracle testing](https://github.com/TanStack/oracles
 `test/headroom.oracle.js` states each behavior above as a law, generates
 histories of scrolls, prop changes, resizes and focus, and checks the real
 component and hook against an independent model, in jsdom and in Chrome. Run
-it with `npm run test:oracles` (or `npm run test:oracles:chrome`).
+it with `pnpm test:oracles` (or `pnpm test:oracles:chrome`). The demo site is in
+`demo/`: `pnpm demo`.
 
 ## Credits
 

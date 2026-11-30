@@ -16,6 +16,8 @@ const page = {
   viewportOffset: 0,
   headerHeight: 60,
   headerPadding: 0,
+  scale: 1,
+  boxSizing: 'content-box',
   window: 0,
   div: 0,
   scrollbar: 0,
@@ -34,8 +36,11 @@ Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
     return isHeader(this) ? Math.round(page.headerHeight) : 0
   },
 })
+// The rect is what the user sees: an ancestor's transform: scale(s) scales it,
+// while offsetHeight, computed sizes and ResizeObserver boxes keep the
+// header's own CSS px (Chrome).
 HTMLElement.prototype.getBoundingClientRect = function () {
-  const height = isHeader(this) ? page.headerHeight : 0
+  const height = isHeader(this) ? page.headerHeight * page.scale : 0
   return {
     x: 0,
     y: 0,
@@ -45,6 +50,27 @@ HTMLElement.prototype.getBoundingClientRect = function () {
     right: 0,
     height,
     bottom: height,
+  }
+}
+// jsdom computes no layout, so the header's computed style stands in for
+// Chrome's: its height is the box its box-sizing names (the content box, or
+// the border box), its padding split evenly around the content, no border,
+// all in its own CSS px. Production reads only these keys.
+const computedStyle = window.getComputedStyle
+window.getComputedStyle = function (element, pseudo) {
+  if (!isHeader(element)) return computedStyle.call(this, element, pseudo)
+  const half = `${page.headerPadding / 2}px`
+  return {
+    boxSizing: page.boxSizing,
+    height: `${
+      page.boxSizing === 'border-box'
+        ? page.headerHeight
+        : page.headerHeight - page.headerPadding
+    }px`,
+    paddingTop: half,
+    paddingBottom: half,
+    borderTopWidth: '0px',
+    borderBottomWidth: '0px',
   }
 }
 // The visible height of whatever scrolls the page: the viewport without a
@@ -213,6 +239,8 @@ export async function createPage(plan) {
     container,
     headerHeight: plan.params.headerHeight,
     headerPadding: 0,
+    scale: plan.params.scale,
+    boxSizing: plan.params.boxSizing,
     scrollbar: plan.params.scrollbar,
     scrolls: SCROLLS[plan.mount.pageAs],
     bodyFull: [

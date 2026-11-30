@@ -70,7 +70,8 @@ function frameOf(doctype) {
 // padding. A stylesheet sizes the header from its first render, and any
 // header element that replaces it.
 const sizes = document.createElement('style')
-document.head.append(sizes)
+const boxes = document.createElement('style')
+document.head.append(sizes, boxes)
 const size = (content, padding) => {
   sizes.textContent = `#oracle-root > * > * { padding-top: ${padding}px }
 #oracle-root > * > * > h1 { margin: 0; height: ${content}px }`
@@ -272,6 +273,7 @@ export async function createPage(plan) {
   const layout = LAYOUTS[plan.mount.pageAs]
   css(document.documentElement, layout.root || '')
   css(document.body, `margin:0;position:relative;${layout.body || ''}`)
+  boxes.textContent = `#oracle-root > * > * { box-sizing: ${plan.params.boxSizing} }`
   css(quirks.doc.documentElement, layout.frameRoot || '')
   css(quirks.doc.body, layout.frameBody || 'margin:0;position:relative')
   overhang.style.display = layout.overhang ? 'block' : 'none'
@@ -287,10 +289,13 @@ export async function createPage(plan) {
   globalThis.ResizeObserver = DriverResizeObserver
   if (!plan.params.resizeObserver) delete globalThis.ResizeObserver
   // The header's container is out of the flow, so its height is not the
-  // page's.
+  // page's. Scaled, it is the header's transformed ancestor.
   const container = document.createElement('div')
   container.id = 'oracle-root'
-  css(container, 'position:absolute;top:0;left:0;right:0')
+  css(
+    container,
+    `position:absolute;top:0;left:0;right:0;transform:scale(${plan.params.scale});transform-origin:0 0`
+  )
   document.body.prepend(container)
   size(plan.params.headerHeight, 0)
   const pageScroller = SCROLLERS[layout.scrolls]

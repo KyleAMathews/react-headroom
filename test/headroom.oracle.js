@@ -64,17 +64,18 @@
  * Until its element is
  * measured, the header is 0px tall.
  * Each property states its law, authority and limits in full. Sources:
- * www/pages/index.md (the docs at the time), the README (Props), commit
- * messages that state an intent, WCAG 2.2 SC 2.4.11, and decisions by Kyle
- * Mathews (GitHub KyleAMathews), 2026-11-11 and 2026-11-12 (three code
- * reviews' findings). Every law also requires that nothing throws or logs a warning.
+ * 5cf1093:www/pages/index.md (the docs of 3.2.1, since replaced by the
+ * README), the README (Props), commit messages that state an intent, WCAG 2.2
+ * SC 2.4.11, and decisions by Kyle Mathews (GitHub KyleAMathews), 2026-11-11,
+ * 2026-11-12 and 2026-11-30. Every law also requires that nothing throws or
+ * logs an error or a warning.
  *
  * The model for L1, L6, L8, L9, L11, L14, L15 and L17 steps the state and the
  * reference once per frame of the current parent, with the header height the
  * component has measured. It never models timeouts: their order against frames
  * is the browser's choice. The other laws are rules over each checkpoint. The
  * histories vary every prop, a renaming of any class, StrictMode, whether a
- * ResizeObserver exists and its entry shape; they scroll the parent and
+ * ResizeObserver exists and its entry shape, the scale of a transformed ancestor and the header's box-sizing; they scroll the parent and
  * another element in small and large moves at 16, 33 or 100ms per frame, toggle
  * props (sometimes with a frame still pending), resize the header (its
  * content, or only its padding) and replace it, move focus into it, call its
@@ -140,6 +141,8 @@ import {
   unmountOf,
   call,
   DOC_DEFAULTS,
+  boxSizing,
+  scale,
   driveBare,
   driveHookBare,
   wrapperHeights,
@@ -157,7 +160,7 @@ const scrollRuleLaw = {
     statement:
       'For every history of in-bounds scrolls from a mount at the top, in every order of frames and timeouts, each frame leaves the header unfixed at or above pinStart; unpinned after a frame that ends past headerHeight + pinStart and moves down, by more than downTolerance from pinned and by any amount (with no transition) from unfixed; pinned, from unpinned, after a frame that moves up more than upTolerance, or moves up and ends at or above headerHeight + pinStart (the header region); and otherwise as it was.',
     authority:
-      'www/pages/index.md:3 ("When you scroll down, it slides out of view and slides back in when scrolling up"), :73-74 (tolerances), :79 (pinStart); src/shouldUpdate.js ("We transition to pin regardless of upTolerance"); commit e58b75e ("Avoid flash of animation when scrolling from top"); decisions by Kyle Mathews (GitHub KyleAMathews), 2026-11-11: a tolerance compares the distance of one frame (a speed); only an unpinned header shows on the way up; an unfixed header past headerHeight + pinStart hides at any speed; 2026-11-12: the header region for showing is headerHeight + pinStart, as for hiding (review finding R7); 2026-11-12: until its element is measured (a hook\'s ref attached late), the header is 0px tall (review finding Z4).',
+      '5cf1093:www/pages/index.md:3 ("When you scroll down, it slides out of view and slides back in when scrolling up"), :73-74 (tolerances), :79 (pinStart); 3.2.1\'s 5cf1093:src/shouldUpdate.js:77 ("We transition to pin regardless of upTolerance"); commit e58b75e ("Avoid flash of animation when scrolling from top"); decisions by Kyle Mathews (GitHub KyleAMathews), 2026-11-11: a tolerance compares the distance of one frame (a speed); only an unpinned header shows on the way up; an unfixed header past headerHeight + pinStart hides at any speed; 2026-11-12: the header region for showing is headerHeight + pinStart, as for hiding; 2026-11-12: until its element is measured (a hook\'s ref attached late), the header is 0px tall.',
     limits: `Mount at the top, positions in bounds, no prop changes. ${LIMITS}`,
   },
   histories: {
@@ -407,9 +410,9 @@ oracleProperty({
   owns: ['src/Headroom.js', 'src/core.js'],
   law: {
     statement:
-      "For every history, at every checkpoint (whether or not timeouts have run), the header has exactly one state class, the header has the headroom class and the wrapper the headroom-wrapper class, its inline position and transform are the docs' CSS for that class (unfixed: relative, no translate; pinned: fixed, no translate; unpinned: fixed, translated up by unpinnedOffset, 100% by default) with top, left and right 0 and z-index 1, headroom--scrolled is present exactly when an inline transition is, the wrapper height is wrapperStyle.height when given and otherwise the header's current height (fractions included) after any change of that height, and with disableInlineStyles there is no inline position, transform or transition; style is merged over the inline styles (its keys win, and with disableInlineStyles it is the header's only style), className is on the wrapper and not the header, wrapperStyle's other keys reach the wrapper, any other prop reaches the header element, and the wrapper's element is tag (div by default).",
+      "For every history, at every checkpoint (whether or not timeouts have run), the header has exactly one state class, the header has the headroom class and the wrapper the headroom-wrapper class, its inline position and transform are the docs' CSS for that class (unfixed: relative, no translate; pinned: fixed, no translate; unpinned: fixed, translated up by unpinnedOffset, 100% by default) with top, left and right 0 and z-index 1, headroom--scrolled is present exactly when an inline transition is, the wrapper height is wrapperStyle.height when given and otherwise the header's current height in its own CSS px (fractions included, whatever transform: scale() an ancestor applies) after any change of that height (without a ResizeObserver, after the next resize of the window), and with disableInlineStyles there is no inline position, transform or transition; style is merged over the inline styles (its keys win, and with disableInlineStyles it is the header's only style), className is on the wrapper and not the header, wrapperStyle's other keys reach the wrapper, any other prop reaches the header element, and the wrapper's element is tag (div by default).",
     authority:
-      'www/pages/index.md:42-66 (the state classes and their CSS, and disableInlineStyles), :77 (wrapperStyle "maintains the components vertical space"); decisions by Kyle Mathews (GitHub KyleAMathews), 2026-11-12: the inline styles agree with the class at every checkpoint, with no delay after unfixing (the Safari delay of PR #194 is not needed in Safari 27: tested by hand, with and without it); 2026-11-11: the wrapper tracks the header\'s exact height through any size change, whatever the parent (#166, #133, #92); wrapperStyle.height wins (PR #179); unpinnedOffset sets how far the header slides up (#115, PR #163); README, Props (style "merged over the inline styles", className "an extra class on the wrapper", wrapperStyle "styles for the wrapper", tag "the wrapper\'s element type"); 3.2.1 passed other props to the header element; 2026-11-12: cover what the oracles should.',
+      '5cf1093:www/pages/index.md:42-66 (the state classes and their CSS, and disableInlineStyles), :77 (wrapperStyle "maintains the components vertical space"); decisions by Kyle Mathews (GitHub KyleAMathews), 2026-11-12: the inline styles agree with the class at every checkpoint, with no delay after unfixing (the Safari delay of PR #194 is not needed in Safari 27: tested by hand, with and without it); 2026-11-11: the wrapper tracks the header\'s exact height through any size change, whatever the parent (#166, #133, #92); wrapperStyle.height wins (PR #179); unpinnedOffset sets how far the header slides up (#115, PR #163); README, Props (style "merged over the inline styles", className "an extra class on the wrapper", wrapperStyle "styles for the wrapper", tag "the wrapper\'s element type"); 3.2.1 passed other props to the header element; 2026-11-12: the oracles cover these props.',
     limits: `Without a ResizeObserver a new height is owed only after a resize of the main window (a header rendered into an iframe is not remeasured on the iframe's; decision by Kyle Mathews, 2026-11-12). In Chrome, a size change that the header's own inline transition (all) animates is finished before the checkpoint. ${LIMITS}`,
   },
   histories: {
@@ -437,6 +440,8 @@ oracleProperty({
       'resized after the header element was replaced',
       'resized with a div parent',
       'fractional height',
+      'measured inside a scaled ancestor',
+      'border-box header padding resized',
       'unpinned with an offset',
       'unpinned with a zero offset',
       'unpinned with a negative number',
@@ -475,6 +480,50 @@ oracleProperty({
           ...g,
           mount: top,
           params: { ...g.params, wrapperHeight: null, resizeObserver: true },
+          actions: [rs(g.params.headerHeight > 60 ? 40 : 90, 2, false)],
+        }),
+      },
+      {
+        // Inside transform: scale(0.5) the header still lays out at its own
+        // height; only what the user sees is half as tall. The wrapper keeps
+        // the layout height, at mount and after the content grows.
+        // box-sizing: border-box (as * { box-sizing: border-box } sets): the
+        // computed height already holds the padding, which must not count
+        // twice.
+        name: 'padding grows on a border-box header',
+        enters: ['border-box header padding resized'],
+        build: g => ({
+          ...g,
+          mount: top,
+          params: {
+            ...g.params,
+            boxSizing: 'border-box',
+            wrapperHeight: null,
+            resizeObserver: true,
+          },
+          actions: [
+            rs(
+              Math.min(120, g.params.headerHeight + 10),
+              3,
+              false,
+              true,
+              'padding'
+            ),
+          ],
+        }),
+      },
+      {
+        name: 'header content grows inside a scaled ancestor',
+        enters: ['measured inside a scaled ancestor'],
+        build: g => ({
+          ...g,
+          mount: top,
+          params: {
+            ...g.params,
+            scale: 0.5,
+            wrapperHeight: null,
+            resizeObserver: true,
+          },
           actions: [rs(g.params.headerHeight > 60 ? 40 : 90, 2, false)],
         }),
       },
@@ -692,6 +741,10 @@ oracleProperty({
         found.add('resized after the header element was replaced')
       if (step.props.parent === 'div') found.add('resized with a div parent')
       if (!Number.isInteger(step.height)) found.add('fractional height')
+      if (plan.params.scale !== 1)
+        found.add('measured inside a scaled ancestor')
+      if (plan.params.boxSizing === 'border-box' && step.box === 'padding')
+        found.add('border-box header padding resized')
     })
     return found
   },
@@ -735,7 +788,7 @@ const callbacksLaw = {
     statement:
       'For every history, between two checkpoints onPin, onUnpin and onUnfix fire exactly once for a change of the state into pinned, unpinned and unfixed respectively, and not at all when the state did not change; the callback that fires is the one the latest render passed.',
     authority:
-      'www/pages/index.md:70-72 ("onPin — callback called when header is pinned", "onUnpin — ... unpinned", "onUnfix — callback called when header position is no longer fixed"); src/useHeadroom.js ("Every render passes the latest options, so callbacks and props stay current"); decision by Kyle Mathews (GitHub KyleAMathews), 2026-11-12: cover what the oracles should (fresh callbacks, the hook).',
+      '5cf1093:www/pages/index.md:70-72 ("onPin — callback called when header is pinned", "onUnpin — ... unpinned", "onUnfix — callback called when header position is no longer fixed"); src/useHeadroom.js ("Every render passes the latest options, so callbacks and props stay current"); decision by Kyle Mathews (GitHub KyleAMathews), 2026-11-12: the oracles cover fresh callbacks and the hook.',
     limits: `At mount, a header that starts pinned may fire onPin once or not at all. After unmount is L7's. ${LIMITS}`,
   },
   histories: {
@@ -805,6 +858,9 @@ const callbacksLaw = {
     ],
   },
   resolve,
+  // A relation between two observations, with no model of its own: the
+  // state each checkpoint shows (judged against the model by the scroll,
+  // pin, disable and parent laws) and the callbacks fired since the last one.
   model: () => ({}),
   check: (plan, trace) => {
     const thrown = noThrow(trace)
@@ -919,7 +975,7 @@ const pinLaw = {
     statement:
       'For every history, after the first frame of the mount and after every step while pin is true, the header is pinned when its scroller is below pinStart and unfixed when it is at or above pinStart, whatever instance method is called.',
     authority:
-      'www/pages/index.md:75 ("pin — pins the header so that it is always visible"), :79 (pinStart, "where the header should start and stop pinning"); decision by Kyle Mathews (GitHub KyleAMathews), 2026-11-11: at or above pinStart a pinned header is unfixed; while pin is true, pin(), unpin() and unfix() do nothing.',
+      '5cf1093:www/pages/index.md:75 ("pin — pins the header so that it is always visible"), :79 (pinStart, "where the header should start and stop pinning"); decision by Kyle Mathews (GitHub KyleAMathews), 2026-11-11: at or above pinStart a pinned header is unfixed; while pin is true, pin(), unpin() and unfix() do nothing.',
     limits: `The window is the scroller. ${LIMITS}`,
   },
   histories: {
@@ -1095,7 +1151,7 @@ const disableLaw = {
     statement:
       'For every history, at the mount and after every step while disable is true, the header is unfixed, nothing listens to its scroller, and no callback fires (whatever pin, focus or an instance method asks), except that the step that turns disable on fires onUnfix once when the header was not unfixed before it.',
     authority:
-      'www/pages/index.md:76 ("disable — disable pinning and unpinning"), :72 (onUnfix, "called when header position is no longer fixed"); the v3.2 source comment "Add/remove event listeners when re-enabled/disabled".',
+      '5cf1093:www/pages/index.md:76 ("disable — disable pinning and unpinning"), :72 (onUnfix, "called when header position is no longer fixed"); 3.2.1\'s source comment (5cf1093:src/index.js:115) "Add/remove event listeners when re-enabled/disabled".',
     limits: `The first frame after disable turns off is L6's. The window is the scroller. ${LIMITS}`,
   },
   histories: {
@@ -1310,7 +1366,7 @@ const parentLaw = {
     statement:
       "For every history of scrolls on the parent and on another element, changes of parent (to the window, a scrolling element or nothing) and toggles of disable, the header follows the scroll rule for frames of the current parent only, through passive listeners (a window, this one or an iframe's, and its document, root element and body name that window's page, except that a body which scrolls itself, its scroll events firing on it, is followed as an element); each time it attaches to a scroller (a parent change, or disable turning off), the next frame measures from that scroller's position at attach and counts as a first frame, and if the header is unfixed past the header's height plus pinStart it hides without a transition (silently at mount, with onUnpin later), and if it is pinned or unpinned at or above pinStart it unfixes at once; a parent() that returns nothing does not throw, and the element it returns by the first frame drives the header.",
     authority:
-      "www/pages/index.md:78 (\"parent — provide a custom 'parent' element for scroll events. parent should be a function which resolves to the desired element\"); decision by Kyle Mathews (GitHub KyleAMathews), 2026-11-11: parent may change while mounted, and the listeners follow it; issue #110 (a ref-backed parent is empty during mount); decision by Kyle Mathews (GitHub KyleAMathews), 2026-11-12: on attach the reference is the scroller's current position (review finding R6); decision by Kyle Mathews (GitHub KyleAMathews), 2026-11-12: a header that attaches past its region starts hidden, so a page restored mid-scroll shows it on the first scroll up (review finding T1); 2026-11-12: the document, its root element and the body name the page, as in 3.2.1 (review finding T4); 2026-11-12: any window names its page, and a body that scrolls itself (the root's overflow is not visible and the body's is auto or scroll) is an element, as in 3.2.1 (review findings U5, U6), judged by which of the two scrolls, not by styles (review findings V1, X1, Y2, Z1, Z2, Z5); decision by Kyle Mathews (GitHub KyleAMathews), 2026-11-12: a body parent follows the body when it has more to scroll than its page, and otherwise the page (positions do not matter; the page on a tie, as html, body { height: 100% } needs, where the two tie and only the page scrolls; review finding AA1); 2026-11-12: attaching at or above pinStart unfixes a fixed header (review finding U2); commit 3f1b2f5 (\"feat: support passive event listeners\").",
+      "5cf1093:www/pages/index.md:78 (\"parent — provide a custom 'parent' element for scroll events. parent should be a function which resolves to the desired element\"); decision by Kyle Mathews (GitHub KyleAMathews), 2026-11-11: parent may change while mounted, and the listeners follow it; issue #110 (a ref-backed parent is empty during mount); decision by Kyle Mathews (GitHub KyleAMathews), 2026-11-12: on attach the reference is the scroller's current position; decision by Kyle Mathews (GitHub KyleAMathews), 2026-11-12: a header that attaches past its region starts hidden, so a page restored mid-scroll shows it on the first scroll up; 2026-11-12: the document, its root element and the body name the page, as in 3.2.1; 2026-11-12: any window names its page, and a body that scrolls itself (the root's overflow is not visible and the body's is auto or scroll) is an element, as in 3.2.1, judged by which of the two scrolls, not by styles; decision by Kyle Mathews (GitHub KyleAMathews), 2026-11-12: a body parent follows the body when it has more to scroll than its page, and otherwise the page (positions do not matter; the page on a tie, as html, body { height: 100% } needs, where the two tie and only the page scrolls); 2026-11-12: attaching at or above pinStart unfixes a fixed header; commit 3f1b2f5 (\"feat: support passive event listeners\").",
     limits: `pin stays false. A quirks-mode document's body is not given overflow styles that make it potentially scrollable (then the document has no scrolling element; decision by Kyle Mathews, 2026-11-12). A body parent's layout does not switch while mounted (a switch, such as a scroll lock's html { overflow: hidden }, may move the header once). ${LIMITS}`,
   },
   histories: {
@@ -1973,9 +2029,9 @@ oracleProperty({
 const cleanupLaw = {
   law: {
     statement:
-      'For every history, after unmount no scroll or resize listener on the scrollers, no focusin listener on the header and no ResizeObserver that was added remains, a frame, resize or timeout that was pending at unmount fires no callback and logs nothing, and pin(), unpin() and unfix() called on the unmounted component do nothing: they return, fire no callback and log nothing.',
+      'For every history, after unmount no scroll or resize listener on the scrollers, no focusin listener on the header and no ResizeObserver that was added remains, a frame, resize or timeout that was pending at unmount fires no callback and logs no error or warning, and pin(), unpin() and unfix() called on the unmounted component do nothing: they return, fire no callback and log nothing.',
     authority:
-      'Decision by Kyle Mathews (GitHub KyleAMathews), 2026-11-11: unmount leaves nothing behind and nothing runs afterwards (PR #208, issue #138); www/pages/index.md:78 (parent); 2026-11-12: an instance method called after unmount does nothing (review finding U8).',
+      'Decision by Kyle Mathews (GitHub KyleAMathews), 2026-11-11: unmount leaves nothing behind and nothing runs afterwards (PR #208, issue #138); 5cf1093:www/pages/index.md:78 (parent); 2026-11-12: an instance method called after unmount does nothing.',
     limits: `Pending work is one scroll to the top, one window resize, or (the component) a call to each instance method, plus any unfix timeout the last step left. ${LIMITS}`,
   },
   histories: {
@@ -2233,7 +2289,7 @@ const overscrollLaw = {
     statement:
       'For every history of scrolls that may pass up to 80px beyond the top or the bottom, a frame more than 1px past either end leaves the header as it was and does not move the reference, and every in-bounds frame follows the scroll rule.',
     authority:
-      'Commit c17a809 ("Ignore OSX bounce", PR #90); issue #195; decision by Kyle Mathews (GitHub KyleAMathews), 2026-11-11: overscroll changes nothing, including the reference; 2026-11-12: up to 1px past either end is in bounds, as browser zoom gives fractional positions (review finding R5).',
+      'Commit c17a809 ("Ignore OSX bounce", PR #90); issue #195; decision by Kyle Mathews (GitHub KyleAMathews), 2026-11-11: overscroll changes nothing, including the reference; 2026-11-12: up to 1px past either end is in bounds, as browser zoom gives fractional positions.',
     limits: `Mount at the top, no prop changes. ${LIMITS}`,
   },
   histories: {
@@ -2558,6 +2614,9 @@ oracleProperty({
     ],
   },
   resolve,
+  // A relation between two observations, with no model of its own: the
+  // header's state class (judged by the scroll, pin, disable and parent laws)
+  // and the wrapper's.
   model: () => ({}),
   driver: drive,
   check: (plan, trace) => {
@@ -2613,7 +2672,7 @@ oracleProperty({
     statement:
       "For every history of scrolls that may overscroll, on any scroller, the header has headroom--bottom exactly when the last in-bounds frame of its scroller ended within 1px of the scroller's bottom, and never before the first such frame.",
     authority:
-      'Issue #107 ("headroom--bottom", as headroom.js has); decision by Kyle Mathews (GitHub KyleAMathews), 2026-11-11; 2026-11-12: every law holds on every scroller and page layout ("what isn\'t in the oracles that you know should be? Fix those").',
+      'Issue #107 ("headroom--bottom", as headroom.js has); decision by Kyle Mathews (GitHub KyleAMathews), 2026-11-11; 2026-11-12: every law holds on every scroller and page layout.',
     limits: `Mount at the top. ${LIMITS}`,
   },
   histories: {
@@ -2761,7 +2820,7 @@ oracleProperty({
     statement:
       "For every history of scrolls and toggles of pin, on any scroller, the header has headroom--bottom exactly when the last in-bounds frame of its scroller ended within 1px of the scroller's bottom, counting the frame that pin asks for at mount and whenever it changes.",
     authority:
-      'Issue #107 ("headroom--bottom"); decision by Kyle Mathews (GitHub KyleAMathews), 2026-11-11: pin pins on mount, without waiting for a scroll; 2026-11-12: every law holds on every scroller and page layout (review finding W1: a pinned header at the top of a body that scrolls itself had headroom--bottom).',
+      'Issue #107 ("headroom--bottom"); decision by Kyle Mathews (GitHub KyleAMathews), 2026-11-11: pin pins on mount, without waiting for a scroll; 2026-11-12: every law holds on every scroller and page layout (a pinned header at the top of a body that scrolls itself had headroom--bottom).',
     limits: LIMITS,
   },
   histories: {
@@ -2954,11 +3013,12 @@ const speedLaw = {
     statement:
       "For every history of scrolls at 16, 33, 100, 101 or 3000ms per frame, when a frame pins or unpins the header with a transition, the inline transition (useHeadroom's transitionMs, which keeps the last slide's duration through a change that does not slide) lasts round(headerHeight × the frame's gap ÷ the distance it moved) clamped to 100-400ms with matchScrollSpeed (a first frame's gap, and any gap over 100ms, counts as 16ms: it starts a new scroll), and 200ms without it.",
     authority:
-      'Issue #94 ("So header moves into view at same speed person is scrolling"); decision by Kyle Mathews (GitHub KyleAMathews), 2026-11-11: opt-in through matchScrollSpeed, clamped to 100-400ms; 2026-11-12: a gap over 100ms starts a new scroll and counts as one frame (review finding T2); 2026-11-12: useHeadroom returns transitionMs, as it takes matchScrollSpeed (review finding W4).',
+      'Issue #94 ("So header moves into view at same speed person is scrolling"); decision by Kyle Mathews (GitHub KyleAMathews), 2026-11-11: opt-in through matchScrollSpeed, clamped to 100-400ms; 2026-11-12: a gap over 100ms starts a new scroll and counts as one frame; 2026-11-12: useHeadroom returns transitionMs, as it takes matchScrollSpeed.',
     limits: `Inline styles on; the window is the scroller; mount at the top. ${LIMITS}`,
   },
   histories: {
-    arbitrary: historiesOf({}),
+    // The transition is an inline style: these histories keep inline styles on.
+    arbitrary: historiesOf({ disableInlineStyles: fc.constant(false) }),
     runs: 40,
     fixedSeeds: [1],
     states: [
@@ -3074,7 +3134,6 @@ const speedLaw = {
   check: (plan, trace, expected) => {
     const thrown = noThrow(trace)
     if (thrown) return thrown
-    if (plan.params.disableInlineStyles) return pass
     return (
       matchesPath('transition speed', trace, expected, (e, s) =>
         e.ms === null
@@ -3085,7 +3144,6 @@ const speedLaw = {
   },
   reached: (plan, trace, expected) => {
     const found = new Set()
-    if (plan.params.disableInlineStyles) return found
     plan.steps.forEach((step, n) => {
       const e = expected.paths[0][n]
       if (
@@ -3120,8 +3178,7 @@ const speedLaw = {
       name: 'a transition that kept 200ms',
       law: 'transition speed',
       corrupt: (trace, plan) => {
-        if (!plan.params.matchScrollSpeed || plan.params.disableInlineStyles)
-          return undefined
+        if (!plan.params.matchScrollSpeed) return undefined
         const i = trace.findIndex(
           o =>
             o.checkpoint === 'step' &&
@@ -3230,7 +3287,7 @@ oracleProperty({
     statement:
       "For every history of header resizes, toggles of calcHeightOnResize and scrolls, the hook's state follows the scroll rule with the header's height measured at mount, followed through every change while calcHeightOnResize is true, measured again when it turns true, and left as it was while it is false.",
     authority:
-      'Issue #138 (calcHeightOnResize); decision by Kyle Mathews (GitHub KyleAMathews), 2026-11-11: calcHeightOnResize={false} keeps the height measured at mount; 2026-11-12: the hook follows the same laws (cover what the oracles should).',
+      'Issue #138 (calcHeightOnResize); decision by Kyle Mathews (GitHub KyleAMathews), 2026-11-11: calcHeightOnResize={false} keeps the height measured at mount; 2026-11-12: the hook follows the same laws.',
     limits: `Without a ResizeObserver a new height is owed only after a window resize. ${LIMITS}`,
   },
   histories: {
@@ -3461,6 +3518,8 @@ const defaultParams = fc.record({
   calcHeightOnResize: fc.constant(DOC_DEFAULTS.calcHeightOnResize),
   resizeObserver: fc.constant(true),
   strictMode: fc.constant(false),
+  scale,
+  boxSizing,
   scrollbar: fc.constant(0),
   resizeEntries: fc.constant('array'),
   wrapperHeight: fc.constant(DOC_DEFAULTS.wrapperHeight),
@@ -3469,7 +3528,7 @@ const defaultParams = fc.record({
 const defaultsLaw = {
   law: {
     statement:
-      "For every history of scrolls and header resizes with no optional prop given, the header behaves as the laws above say for the documented defaults: upTolerance 5, downTolerance 0, pinStart 0, the window as parent, inline styles on, unpinned translate -100%, a 200ms transition, calcHeightOnResize on, and a div wrapper that keeps the header's height.",
+      "For every history of scrolls and header resizes with no optional prop given, the header behaves as the laws above say for the documented defaults: upTolerance 5, downTolerance 0, pinStart 0, the window as parent and calcHeightOnResize on; and <Headroom> renders inline styles, an unpinned translate of -100%, a 200ms transition and a div wrapper that keeps the header's height (useHeadroom renders no element of its own, so these are the component's only).",
     authority:
       'README, Props (the documented defaults); decision by Kyle Mathews (GitHub KyleAMathews), 2026-11-11: an omitted prop behaves as its documented default.',
     limits: `pin and disable are left out too, so they are false. ${LIMITS}`,
@@ -3599,7 +3658,7 @@ const idleRendersLaw = {
     statement:
       'For every history of scrolls, header resizes, focus and instance-method calls, a step that changes nothing the header shows and fires no callback does not re-render the component, nor the component that calls useHeadroom (which shows state and animated).',
     authority:
-      'Commit 6306f49 ("Use shallowequal instead of react-addons-pure-render-mixin", the pure-render intent); decision by Kyle Mathews (GitHub KyleAMathews), 2026-11-11; 2026-11-12: the same holds for useHeadroom (gap check after review finding U9).',
+      'Commit 6306f49 ("Use shallowequal instead of react-addons-pure-render-mixin", the pure-render intent); decision by Kyle Mathews (GitHub KyleAMathews), 2026-11-11; 2026-11-12: the same holds for useHeadroom.',
     limits: `Renders are counted in the component's render(), through a subclass that only counts, and in the render of the component that calls useHeadroom. Prop changes are not judged: they re-render by design. ${LIMITS}`,
   },
   histories: {
@@ -3848,7 +3907,7 @@ const transitionClassLaw = {
     statement:
       "For every history, once the header's state has changed it has exactly one of headroom--scrolled and headroom-disable-animation (useHeadroom's animated is true or false): headroom--scrolled (true) when the last change was a pin, a hide from pinned, or a call to unpin(), and headroom-disable-animation (false) when it was a hide from unfixed by scrolling, an unfix, or disable; before its first change it has neither (animated is undefined).",
     authority:
-      'Commit e58b75e ("Avoid flash of animation when scrolling from top", which added the class); decision by Kyle Mathews (GitHub KyleAMathews), 2026-11-11: keep and document headroom-disable-animation; 2026-11-12: useHeadroom returns animated, by the same rule (review finding U3).',
+      'Commit e58b75e ("Avoid flash of animation when scrolling from top", which added the class); decision by Kyle Mathews (GitHub KyleAMathews), 2026-11-11: keep and document headroom-disable-animation; 2026-11-12: useHeadroom returns animated, by the same rule.',
     limits: LIMITS,
   },
   histories: {
@@ -3888,6 +3947,9 @@ const transitionClassLaw = {
     ],
   },
   resolve,
+  // A relation between two observations, with no model of its own: the
+  // change each checkpoint shows (judged by the scroll, pin, disable and parent
+  // laws) and the transition class it leaves.
   model: () => ({}),
   check: (plan, trace) => {
     const thrown = noThrow(trace)
@@ -4014,7 +4076,7 @@ const workLaw = {
     statement:
       "For every history, the frames queued before a frame runs hold at most one scroll frame (exactly one after the current parent scrolls, however many scroll events it fired, none while disabled) and at most one parent lookup while the parent is empty (none while disabled); a re-render with the same props, or with new but equal callback and parent functions, adds no listener and queues nothing new; a step that changes nothing the header shows calls the component's setState zero times; and right after unmount, even before the first frame, nothing is queued.",
     authority:
-      'Decision by Kyle Mathews (GitHub KyleAMathews), 2026-11-12: a work law with one pending handle per kind, cancelled on detach and unmount (review findings R3, R8, R9, T5, T10); 3.2.1 coalesced scroll events into one frame (scrollTicking).',
+      'Decision by Kyle Mathews (GitHub KyleAMathews), 2026-11-12: a work law with one pending handle per kind, cancelled on detach and unmount; 3.2.1 coalesced scroll events into one frame (scrollTicking).',
     limits: `Frames are counted in the driver's frame queue; setState calls are counted for the component only; the hook's renders are 'useHeadroom no idle renders'. ${LIMITS}`,
   },
   histories: {
@@ -4102,6 +4164,8 @@ const workLaw = {
     ],
   },
   resolve,
+  // Counts of work, with no model of its own: each bound below follows from
+  // the step's kind and props alone.
   model: () => ({}),
   check: (plan, trace) => {
     const thrown = noThrow(trace)
@@ -4111,6 +4175,14 @@ const workLaw = {
       const step = plan.steps[i - 1]
       const s = seen[i]
       const lookingUp = step.props.parent === 'none' && !step.props.disable
+      // Besides the parent lookup, the only frame a step can leave queued is
+      // a remeasure after a window resize, without a ResizeObserver.
+      const measures =
+        !plan.params.resizeObserver &&
+        ((step.kind === 'resize' && step.window) ||
+          (step.kind === 'swap' && step.resizeFirst))
+          ? 1
+          : 0
       const at = `step ${i}`
       const found =
         (step.kind === 'scroll' &&
@@ -4135,17 +4207,17 @@ const workLaw = {
           : undefined) ??
         (step.props.disable &&
         step.props.parent === 'none' &&
-        step.kind !== 'resize' &&
-        step.kind !== 'swap'
-          ? differs(at, 'work', s.queued, 0, 'lookups queued while disabled')
-          : undefined) ??
-        (lookingUp &&
-        step.kind !== 'resize' &&
-        step.kind !== 'swap' &&
-        s.queued > 1
+        s.queued > measures
           ? violation(
               at,
-              `${s.queued} lookups queued for an empty parent`,
+              `${s.queued - measures} lookups queued while disabled`,
+              'work'
+            )
+          : undefined) ??
+        (lookingUp && s.queued > 1 + measures
+          ? violation(
+              at,
+              `${s.queued - measures} lookups queued for an empty parent`,
               'work'
             )
           : undefined) ??
