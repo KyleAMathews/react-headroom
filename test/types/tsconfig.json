@@ -1,0 +1,14 @@
+{
+  "compilerOptions": {
+    "strict": true,
+    "noEmit": true,
+    "jsx": "react-jsx",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "target": "es2019",
+    "lib": ["dom", "es2019"],
+    "types": [],
+    "skipLibCheck": false
+  },
+  "files": ["usage.tsx"]
+}

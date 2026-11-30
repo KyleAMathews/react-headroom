@@ -31,4 +31,15 @@ examples/bundle.js
 public
 node_modules/
 .intermediate-representation/
-www/.cache/
+
+# oracle gap check output, and its working directories during a run
+.oracle-gaps/
+.oracle-gaps-*/
+
+# agent worktrees and local agent settings
+.claude/worktrees/
+.worktrees/
+.claude/settings.local.json
+
+# oracle package build (test/headroom-package.oracle.js)
+.oracle-package/
