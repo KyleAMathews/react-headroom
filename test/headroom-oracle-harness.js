@@ -561,10 +561,11 @@ export const wrapperHeights = plan =>
 // ---------------------------------------------------------------------------
 
 // L14: a transition lasts headerHeight ÷ the frame's speed, clamped to
-// 100-400ms, with matchScrollSpeed; 200ms without it. A first frame has no
-// previous frame, so its gap is taken as 16ms.
+// 100-400ms, with matchScrollSpeed; 200ms without it, and for a slide without
+// movement, which has no speed. A first frame has no previous frame, so its
+// gap is taken as 16ms.
 function transitionMs(p, state, moved, time, height) {
-  if (!p.matchScrollSpeed) return 200
+  if (!p.matchScrollSpeed || moved === 0) return 200
   // A frame more than 100ms after the last one starts a new scroll: one frame.
   const since = state.lastTime === null ? Infinity : time - state.lastTime
   const gap = since > 100 ? 16 : since
@@ -578,7 +579,7 @@ function frame(p, state, y, time, max, height, pin = false) {
   const moved = y - state.lastY
   // L8: overscroll is more than 1px past either end (zoom rounding is less).
   const inBounds = y >= -1 && y <= max + 1
-  const next = (mode, rule, animated) => ({
+  const next = (mode, rule, animated, changed = mode !== state.mode) => ({
     state: inBounds
       ? { mode, lastY: y, lastTime: time, bottom: y >= max - 1 }
       : { ...state, mode },
@@ -591,11 +592,9 @@ function frame(p, state, y, time, max, height, pin = false) {
       y,
       bottom: inBounds ? y >= max - 1 : state.bottom,
       // L20: whether this frame's change slides (unset when nothing changed).
-      animated: mode !== state.mode ? animated : undefined,
-      // A frame that does not move has no speed: its slide's length is not
-      // modelled (L14's histories keep pin off, so only pin frames have one).
+      animated: changed ? animated : undefined,
       ms:
-        animated && mode !== state.mode && moved !== 0
+        animated && changed
           ? transitionMs(p, state, moved, time, height)
           : null,
     },
@@ -664,6 +663,18 @@ export function scrollRule(plan) {
   let paths = [{ state: mountState, entries: [] }]
   plan.steps.forEach((step, index) => {
     const next = []
+    // A frame this step runs at the current parent's position: the one pin
+    // asks for (L4), or one an old parent's scroll left pending (L6).
+    const parentFrame = (state, pin) =>
+      frame(
+        p,
+        state,
+        step.parentY,
+        step.time,
+        step.parentMax,
+        heights[index],
+        pin
+      )
     for (const path of paths) {
       const still = {
         mode: path.state.mode,
@@ -741,6 +752,14 @@ export function scrollRule(plan) {
             ms: mode !== last && mode !== 'unfixed' ? 200 : null,
           }
         )
+      } else if (
+        step.kind === 'toggle' &&
+        step.prop === 'parent' &&
+        step.props.disable
+      ) {
+        // L5: while disabled nothing attaches, so a new parent changes
+        // nothing; enabling attaches to it afresh.
+        keep(path.state, still)
       } else if (step.kind === 'toggle' && step.prop === 'parent') {
         // L6: attaching to a scroller makes its current position the
         // reference, and the next frame a first frame.
@@ -752,7 +771,7 @@ export function scrollRule(plan) {
           lastTime: null,
         }
         const attachedMode =
-          step.props.parent === 'none' || step.props.pin
+          step.props.parent === 'none'
             ? reattached.mode
             : hidesOnAttach(
                   reattached.mode,
@@ -768,20 +787,11 @@ export function scrollRule(plan) {
         if (step.props.pin && step.props.parent !== 'none') {
           // L4: with pin, attaching asks for a frame instead, which reads the
           // new scroller (detaching cancelled the old one's).
-          const { state, entry } = frame(
-            p,
-            reattached,
-            step.parentY,
-            step.time,
-            step.parentMax,
-            heights[index],
-            true
-          )
-          keep(state, { ...entry, from: path.state.mode })
+          const { state, entry } = parentFrame(reattached, true)
+          keep(state, entry)
           continue
         }
-        keep(
-          attached,
+        const attach =
           attachedMode !== path.state.mode
             ? {
                 ...still,
@@ -794,19 +804,24 @@ export function scrollRule(plan) {
                 animated: false,
               }
             : still
-        )
+        keep(attached, attach)
         // A frame the old parent's scroll left pending may run against the
-        // new parent; with no parent it does nothing.
+        // new parent; with no parent it does nothing. The step's change runs
+        // from its start: the attach's, unless the frame changes the state
+        // again.
         if (step.nudgeY !== undefined && step.props.parent !== 'none') {
-          const { state, entry } = frame(
-            p,
-            attached,
-            step.parentY,
-            step.time,
-            step.parentMax,
-            heights[index]
+          const { state, entry } = parentFrame(attached, false)
+          keep(
+            state,
+            entry.animated === undefined
+              ? {
+                  ...entry,
+                  from: path.state.mode,
+                  snap: attach.snap,
+                  animated: attach.animated,
+                }
+              : { ...entry, from: path.state.mode }
           )
-          keep(state, entry)
         }
       } else if (step.kind === 'toggle' && step.prop === 'disable') {
         // L5: disabling unfixes; L6: enabling attaches again.
@@ -827,16 +842,8 @@ export function scrollRule(plan) {
           step.props.parent !== 'none'
         ) {
           // L4: enabling attaches, and with pin that asks for a frame.
-          const framed = frame(
-            p,
-            enabled,
-            step.parentY,
-            step.time,
-            step.parentMax,
-            heights[index],
-            true
-          )
-          keep(framed.state, { ...framed.entry, from: path.state.mode })
+          const framed = parentFrame(enabled, true)
+          keep(framed.state, framed.entry)
           continue
         }
         keep(state, {
@@ -855,15 +862,7 @@ export function scrollRule(plan) {
           keep(path.state, still)
           continue
         }
-        const { state, entry } = frame(
-          p,
-          path.state,
-          step.parentY,
-          step.time,
-          step.parentMax,
-          heights[index],
-          step.props.pin
-        )
+        const { state, entry } = parentFrame(path.state, step.props.pin)
         keep(state, entry)
       } else if (
         step.kind === 'resize' ||

@@ -805,6 +805,9 @@ const callbacksLaw = {
       mountParent: everyParent,
       scrollOn: ['parent', 'other'],
       toggles: ['pin', 'disable', 'parent'],
+      // A toggle may come with a frame still pending, which a parent change
+      // can leave to run against the new parent.
+      nudges: true,
       resizes: true,
       focus: true,
       calls: true,
@@ -819,8 +822,42 @@ const callbacksLaw = {
       'onPin fired',
       'onUnpin fired',
       'onUnfix fired',
+      'unfixed on attaching with a frame pending',
+      'parent changed while pinned and disabled',
     ],
     constructed: [
+      {
+        // pin and disable both set: disable keeps the header in place and
+        // unlistened, so attaching to a new parent below pinStart neither
+        // attaches nor asks for pin's frame, and fires nothing.
+        name: 'pinned and disabled, the parent changes to a scrolled window',
+        enters: ['parent changed while pinned and disabled'],
+        build: g => ({
+          ...g,
+          mount: { ...top, pin: true, disable: true, parent: 'div' },
+          actions: [
+            sc(g.params.pinStart + 100, true, 'other'),
+            tg('parent'),
+            tg('parent'),
+          ],
+        }),
+      },
+      {
+        // Shown, then the parent changes to a scroller at the top while the
+        // old one's frame is still pending: attaching unfixes the header
+        // (onUnfix), and the pending frame may run against the new parent.
+        name: 'pinned, then a parent change at the top with a frame pending',
+        enters: ['unfixed on attaching with a frame pending'],
+        build: g => ({
+          ...g,
+          mount: { ...top, pin: false, disable: false, parent: 'window' },
+          actions: [
+            sc(far(g.params)),
+            sc(-(g.params.upTolerance + 1)),
+            tg('parent', true, 5),
+          ],
+        }),
+      },
       {
         // Inline callbacks: a re-render passes new ones; the next change
         // fires the new ones.
@@ -912,6 +949,24 @@ const callbacksLaw = {
         found.add('hidden on enabling')
     })
     for (const s of seen) for (const c of s.callbacks) found.add(`${c} fired`)
+    plan.steps.forEach((step, n) => {
+      if (
+        step.kind === 'toggle' &&
+        step.prop === 'parent' &&
+        step.nudgeY !== undefined &&
+        seen[n + 1]?.callbacks.includes('onUnfix')
+      )
+        found.add('unfixed on attaching with a frame pending')
+      if (
+        step.kind === 'toggle' &&
+        step.prop === 'parent' &&
+        step.props.parent !== 'none' &&
+        step.props.pin &&
+        step.props.disable &&
+        step.parentY > plan.params.pinStart
+      )
+        found.add('parent changed while pinned and disabled')
+    })
     let fresh = false
     plan.steps.forEach((step, n) => {
       if (step.kind === 'rerender' && step.fresh) fresh = true
@@ -921,6 +976,22 @@ const callbacksLaw = {
     return found
   },
   calibrations: [
+    {
+      // The model must owe onUnfix on every path it allows here, including
+      // the one where the pending frame also runs.
+      name: 'an unfix on attach that fired no callback',
+      law: 'one callback per change',
+      history: {
+        constructed:
+          'pinned, then a parent change at the top with a frame pending',
+      },
+      corrupt: trace => {
+        const i = trace.findLastIndex(o => o.checkpoint === 'step')
+        return replaceAt(trace, i, {
+          callbacks: trace[i].value.callbacks.filter(c => c !== 'onUnfix'),
+        })
+      },
+    },
     {
       name: 'a callback fired twice',
       law: 'one callback per change',
@@ -963,6 +1034,7 @@ oracleProperty({
       mountParent: everyParent,
       scrollOn: ['parent', 'other'],
       toggles: ['pin', 'disable', 'parent'],
+      nudges: true,
       resizes: true,
       focus: true,
       rerenders: true,
@@ -2603,7 +2675,8 @@ oracleProperty({
       mountY: anywhere,
       mountPin: either,
       mountDisable: either,
-      toggles: ['pin', 'disable'],
+      toggles: ['pin', 'disable', 'parent'],
+      nudges: true,
     }),
     runs: 40,
     fixedSeeds: [1],
@@ -3020,17 +3093,22 @@ oracleProperty({
 const speedLaw = {
   law: {
     statement:
-      "For every history of scrolls at 16, 33, 100, 101 or 3000ms per frame, when a frame pins or unpins the header with a transition, the inline transition (useHeadroom's transitionMs, which keeps the last slide's duration through a change that does not slide) lasts round(headerHeight × the frame's gap ÷ the distance it moved) clamped to 100-400ms with matchScrollSpeed (a first frame's gap, and any gap over 100ms, counts as 16ms: it starts a new scroll), and 200ms without it.",
+      "For every history of scrolls at 16, 33, 100, 101 or 3000ms per frame, when a frame pins or unpins the header with a transition, the inline transition (useHeadroom's transitionMs, which keeps the last slide's duration through a change that does not slide) lasts round(headerHeight × the frame's gap ÷ the distance it moved) clamped to 100-400ms with matchScrollSpeed (a first frame's gap, and any gap over 100ms, counts as 16ms: it starts a new scroll), and 200ms without it; a slide without movement (pin turned on, or attaching or enabling with pin, while the scroller is at rest) has no speed, and lasts 200ms.",
     authority:
-      'Issue #94 ("So header moves into view at same speed person is scrolling"); decision by Kyle Mathews (GitHub KyleAMathews), 2026-11-11: opt-in through matchScrollSpeed, clamped to 100-400ms; 2026-11-12: a gap over 100ms starts a new scroll and counts as one frame; 2026-11-12: useHeadroom returns transitionMs, as it takes matchScrollSpeed.',
+      'Issue #94 ("So header moves into view at same speed person is scrolling"); decision by Kyle Mathews (GitHub KyleAMathews), 2026-11-11: opt-in through matchScrollSpeed, clamped to 100-400ms; 2026-11-12: a gap over 100ms starts a new scroll and counts as one frame; 2026-11-12: useHeadroom returns transitionMs, as it takes matchScrollSpeed; 2026-11-30: a slide without movement lasts 200ms, as a slide by an instance method does.',
     limits: `Inline styles on; the window is the scroller; mount at the top. ${LIMITS}`,
   },
   histories: {
     // The transition is an inline style: these histories keep inline styles on.
-    arbitrary: historiesOf({ disableInlineStyles: fc.constant(false) }),
+    // pin may turn on or off, at rest or after a scroll.
+    arbitrary: historiesOf({
+      disableInlineStyles: fc.constant(false),
+      toggles: ['pin'],
+    }),
     runs: 40,
     fixedSeeds: [1],
     states: [
+      'pinned at rest with matchScrollSpeed',
       'matched a fast scroll',
       'matched a slow scroll',
       'fixed 200ms',
@@ -3038,6 +3116,21 @@ const speedLaw = {
       'flicked after a pause',
     ],
     constructed: [
+      {
+        // Hidden by a scroll, then pin turns on where the scroller rests: the
+        // slide in has no speed to match.
+        name: 'hidden, then pin at rest with matchScrollSpeed',
+        enters: ['pinned at rest with matchScrollSpeed'],
+        build: g => {
+          const p = { ...g.params, matchScrollSpeed: true }
+          return {
+            ...g,
+            params: p,
+            mount: top,
+            actions: [sc(far(p)), tg('pin')],
+          }
+        },
+      },
       {
         // Hidden, a 3s pause, then a 60px flick up in one frame: a fast slide.
         name: 'hidden, pause 3s, flick up',
@@ -3162,6 +3255,14 @@ const speedLaw = {
         plan.params.matchScrollSpeed
       )
         found.add('flicked after a pause')
+      if (
+        step.kind === 'toggle' &&
+        plan.params.matchScrollSpeed &&
+        e.rule === 'pin' &&
+        e.moved === 0 &&
+        e.ms !== null
+      )
+        found.add('pinned at rest with matchScrollSpeed')
     })
     let lastMs = null
     for (const e of expected.paths[0]) {
@@ -3183,6 +3284,19 @@ const speedLaw = {
     return found
   },
   calibrations: [
+    {
+      // A slide without movement has no speed: 400ms is the clamp of an
+      // infinite length, not the law's 200ms.
+      name: 'a pin at rest timed as an infinitely slow scroll',
+      law: 'transition speed',
+      history: {
+        constructed: 'hidden, then pin at rest with matchScrollSpeed',
+      },
+      corrupt: trace => {
+        const i = trace.findLastIndex(o => o.checkpoint === 'step')
+        return replaceAt(trace, i, { transition: 'all 400ms ease-in-out' })
+      },
+    },
     {
       name: 'a transition that kept 200ms',
       law: 'transition speed',
@@ -3247,7 +3361,12 @@ oracleProperty({
   // shortest.
   histories: {
     ...speedLaw.histories,
-    arbitrary: historiesOf({ headerless: true, swaps: true, mountY: anywhere }),
+    arbitrary: historiesOf({
+      headerless: true,
+      swaps: true,
+      mountY: anywhere,
+      toggles: ['pin'],
+    }),
     states: [
       ...speedLaw.histories.states,
       'slid before the header was measured',
@@ -3916,7 +4035,7 @@ const transitionClassLaw = {
     statement:
       "For every history, once the header's state has changed it has exactly one of headroom--scrolled and headroom-disable-animation (useHeadroom's animated is true or false): headroom--scrolled (true) when the last change was a pin, a hide from pinned, or a call to unpin(), and headroom-disable-animation (false) when it was a hide from unfixed by scrolling, an unfix, or disable; a header that mounts pinned (pin) or hidden (past its region) has changed at mount, so it starts with headroom--scrolled or headroom-disable-animation respectively, and one that mounts in place has neither until its first change (animated is undefined).",
     authority:
-      'Commit e58b75e ("Avoid flash of animation when scrolling from top", which added the class); decision by Kyle Mathews (GitHub KyleAMathews), 2026-11-11: keep and document headroom-disable-animation; 2026-11-12: useHeadroom returns animated, by the same rule.',
+      'Commit e58b75e ("Avoid flash of animation when scrolling from top", which added the class); decision by Kyle Mathews (GitHub KyleAMathews), 2026-11-11: keep and document headroom-disable-animation; 2026-11-12: useHeadroom returns animated, by the same rule; 2026-11-30: the law states its mount rule (a pinned or hidden mount has changed), as the check enforces it.',
     limits: LIMITS,
   },
   histories: {
@@ -3924,7 +4043,8 @@ const transitionClassLaw = {
       mountY: anywhere,
       mountPin: either,
       mountDisable: either,
-      toggles: ['pin', 'disable'],
+      toggles: ['pin', 'disable', 'parent'],
+      nudges: true,
       calls: true,
     }),
     runs: 40,
@@ -4061,7 +4181,8 @@ oracleProperty({
       mountY: anywhere,
       mountPin: either,
       mountDisable: either,
-      toggles: ['pin', 'disable'],
+      toggles: ['pin', 'disable', 'parent'],
+      nudges: true,
     }),
     states: transitionClassLaw.histories.states.filter(
       state => state !== 'unpinned by hand from unfixed'

@@ -50,7 +50,7 @@ import {
 } from 'node:fs'
 import { createRequire } from 'node:module'
 import { delimiter, join, relative, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { gzipSync } from 'node:zlib'
 import { parse } from 'acorn'
 import { buildSync } from 'esbuild'
@@ -134,6 +134,8 @@ function tarball() {
   return built
 }
 const read = path => readFileSync(join(PACKAGE, path), 'utf8')
+// require() as the app does: from the run's directory, by the package's name.
+const requireApp = createRequire(join(OUT, 'app.js'))
 // An app's bundle of `source`, which imports the package by its name, written
 // to .oracle-package/app.mjs.
 function bundle(source) {
@@ -292,28 +294,27 @@ oracleProperty({
     // The build a resolved file belongs to, or where it came from when it is
     // not the tarball's.
     const buildOf = path => {
-      const inside = relative(PACKAGE, path.replace(/^file:\/\//, ''))
+      const file = path.startsWith('file:') ? fileURLToPath(path) : path
+      const inside = relative(PACKAGE, file)
       if (inside.startsWith('..')) return `outside the tarball: ${path}`
       return inside.startsWith(join('dist', 'esm')) ? 'esm' : 'cjs'
     }
     if (plan.entry === 'require') {
-      const require = createRequire(join(OUT, 'app.js'))
-      const loaded = require('react-headroom')
+      const loaded = requireApp('react-headroom')
       observe('exports', {
         exports: {
           default: typeof loaded.default,
           useHeadroom: typeof loaded.useHeadroom,
         },
-        build: buildOf(require.resolve('react-headroom')),
+        build: buildOf(requireApp.resolve('react-headroom')),
       })
       return
     }
     if (plan.entry === 'deep require') {
       // The error code of each require(), or null when it loads.
-      const require = createRequire(join(OUT, 'app.js'))
       const codeOf = path => {
         try {
-          require(`react-headroom/${path}`)
+          requireApp(`react-headroom/${path}`)
           return null
         } catch (error) {
           return error.code ?? String(error)
@@ -356,9 +357,14 @@ oracleProperty({
         default: typeof loaded.Headroom,
         useHeadroom: typeof loaded.useHeadroom,
       },
-      build: buildOf(
-        join(OUT, inputs.find(path => path.endsWith('index.js')) ?? 'none')
-      ),
+      // Every file the bundle took besides the app's: one build, or a mix.
+      build: [
+        ...new Set(
+          inputs
+            .filter(path => path !== 'app.js')
+            .map(path => buildOf(join(OUT, path)))
+        ),
+      ].join(' and '),
     })
   }),
   check: (plan, trace, expected) =>
